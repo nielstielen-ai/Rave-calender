@@ -577,9 +577,10 @@ renderChips(); render();
     const a = cat.animate([{ transform: `translateX(${from}px)` }, { transform: `translateX(${to}px)` }], { duration: dur, easing: 'linear', fill: 'forwards' });
     a.onfinish = () => { cat.style.transform = `translateX(${to}px)`; a.cancel(); cat.classList.remove('walking'); done(); };
   }
-  // dance: each of the five dances takes 4 beats (nine frames spread over them), then the next one starts
+  // dance: nine frames play over 4 beats; each dance repeats that loop twice (8 beats) before the next one starts
+  const DANCE_BEATS = 8;
   function dancing() {
-    const t = performance.now() / 1000 / BEAT, d = Math.floor(t / 4) % 5, u = (t % 4) / 4, hop = (1 - (t % 1)) * (1 - (t % 1));
+    const t = performance.now() / 1000 / BEAT, d = Math.floor(t / DANCE_BEATS) % 5, u = (t % 4) / 4, hop = (1 - (t % 1)) * (1 - (t % 1));
     spr.style.backgroundPosition = framePos(d + 1, Math.min(8, Math.floor(u * 9)));
     spr.style.transform = `translateY(${-1.5 * hop}px)`;
     catRaf = requestAnimationFrame(dancing);
