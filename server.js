@@ -185,6 +185,60 @@ async function fetchArtistSets(name) {
   }
   return [...out.values()];
 }
+
+/* ---------- SoundCloud (official API: needs your own app's client id AND secret, set in Render) ---------- */
+const SC_ID = process.env.SOUNDCLOUD_CLIENT_ID, SC_SECRET = process.env.SOUNDCLOUD_CLIENT_SECRET;
+const SC_TOKEN_URL = process.env.SOUNDCLOUD_TOKEN_URL || 'https://secure.soundcloud.com/oauth/token';
+const SC_API = process.env.SOUNDCLOUD_API || 'https://api.soundcloud.com';
+const scOn = () => !!(SC_ID && SC_SECRET);
+let scToken = null, scExp = 0;
+async function scAuth() {
+  if (scToken && Date.now() < scExp - 60000) return scToken;
+  const r = await fetch(SC_TOKEN_URL, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json; charset=utf-8', Authorization: 'Basic ' + Buffer.from(SC_ID + ':' + SC_SECRET).toString('base64') },
+    body: 'grant_type=client_credentials',
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || !j.access_token) throw new Error('SoundCloud login failed (HTTP ' + r.status + ')');
+  scToken = j.access_token; scExp = Date.now() + (Number(j.expires_in) || 3600) * 1000;
+  return scToken;
+}
+async function scGet(url, tries = 2) {
+  const r = await fetch(url, { headers: { Authorization: 'OAuth ' + (await scAuth()), Accept: 'application/json; charset=utf-8' } });
+  if (r.status === 401 && tries > 1) { scToken = null; return scGet(url, tries - 1); }
+  if (r.status === 429) throw new Error('SoundCloud is rate limiting (HTTP 429)');
+  const j = await r.json().catch(() => null);
+  if (!r.ok) throw new Error('SoundCloud HTTP ' + r.status);
+  return j;
+}
+async function fetchArtistScSets(name) {
+  const want = norm(name), out = new Map();
+  let url = `${SC_API}/tracks?q=${encodeURIComponent(name)}&access=playable&limit=50&linked_partitioning=true`;
+  for (let page = 0; page < 3 && url; page++) {
+    const j = await scGet(url);
+    const list = Array.isArray(j) ? j : (j && j.collection) || [];
+    for (const t of list) {
+      const len = Math.round((Number(t.duration) || 0) / 1000);
+      if (len < MIN_SET_SECONDS || !t.id || !t.created_at || !/^https:\/\/soundcloud\.com\//.test(t.permalink_url || '')) continue;
+      const hay = norm([t.title, t.user && (t.user.username || t.user.full_name), t.tag_list].join(' | '));
+      if (!hay.includes(want)) continue;
+      out.set('sc:' + t.id, { key: 'sc:' + t.id, src: 'sc', url: t.permalink_url, title: t.title, by: t.user ? t.user.username || '' : '', date: String(t.created_at).slice(0, 10).replace(/\//g, '-'), len, plays: t.playback_count || 0 });
+    }
+    url = !Array.isArray(j) && j && j.next_href ? j.next_href : '';
+    await sleep(500);
+  }
+  return [...out.values()];
+}
+// Both sources for one artist; one failing does not hide the other.
+async function fetchAllSets(name) {
+  const errs = []; let list = [];
+  try { list = list.concat(await fetchArtistSets(name)); } catch (e) { errs.push('Mixcloud: ' + e.message); }
+  if (scOn()) { try { list = list.concat(await fetchArtistScSets(name)); } catch (e) { errs.push(e.message); } }
+  if (errs.length && !list.length) throw new Error(errs.join('; '));
+  return list;
+}
+const setSources = () => (scOn() ? 'mc+sc' : 'mc');
 let setsCache = null, setsRunning = false, setsQueued = null, setsLastRun = 0;
 async function getSets() {
   if (!setsCache) {
@@ -208,11 +262,12 @@ async function refreshSets(mode) {
     for (const a of artists) {
       const id = String(a.id);
       if (mode === 'missing' && c.sets[id]) continue;
-      try { c.sets[id] = await fetchArtistSets(a.name); delete c.errors[id]; ok++; }
+      try { c.sets[id] = await fetchAllSets(a.name); delete c.errors[id]; ok++; }
       catch (e) { c.errors[id] = a.name + ': ' + e.message; }
       await sleep(600);
     }
     if (ok > 0 && (mode === 'all' || !c.updatedAt)) c.updatedAt = Date.now();
+    if (mode === 'all') c.src = setSources();
     await save('sets', SETS_FILE, JSON.stringify(c));
   } catch (e) {
     console.log('sets refresh failed:', e.message);
@@ -296,10 +351,10 @@ const server = http.createServer(async (req, res) => {
       const c = await getSets();
       const ids = JSON.parse(await loadList()).map((a) => String(a.id));
       if (!setsRunning && Date.now() - setsLastRun > 10 * 60 * 1000) {
-        if (Date.now() - c.updatedAt > STALE_MS) refreshSets('all');
+        if (Date.now() - c.updatedAt > STALE_MS || c.src !== setSources()) refreshSets('all');
         else if (ids.some((id) => !c.sets[id])) refreshSets('missing');
       }
-      json(res, 200, { updatedAt: c.updatedAt, sets: c.sets, errors: Object.values(c.errors), refreshing: setsRunning });
+      json(res, 200, { updatedAt: c.updatedAt, sets: c.sets, errors: Object.values(c.errors).concat(SC_ID && !SC_SECRET ? ['SoundCloud: add SOUNDCLOUD_CLIENT_SECRET in Render to switch it on'] : []), refreshing: setsRunning, sources: setSources() });
     } catch (e) { json(res, 502, { error: e.message }); }
     return;
   }

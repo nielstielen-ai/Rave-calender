@@ -356,7 +356,7 @@ async function loadSets() {
   state.sets = d.sets || {}; setsLoading = !!d.refreshing; save();
   if (state.tab === 'sets' && !document.querySelector('.set .embed:not([hidden])')) render(); // don't cut off a playing set
   const when = d.updatedAt ? new Date(d.updatedAt).toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : '';
-  statusHtml.sets = esc(d.refreshing ? 'Looking for sets on Mixcloud…' : when ? 'Sets from Mixcloud · updated ' + when : 'Sets from Mixcloud') +
+  statusHtml.sets = esc(d.refreshing ? 'Looking for sets…' : when ? 'Sets from ' + (d.sources === 'mc+sc' ? 'Mixcloud + SoundCloud' : 'Mixcloud') + ' · updated ' + when : 'Sets from Mixcloud') +
     (d.errors && d.errors.length ? '<br><span class="err">' + esc(d.errors.join(' | ')) + '</span>' : '');
   showStatus();
   if (d.refreshing && setsPollCount++ < 60) setsPoll = setTimeout(loadSets, 3000);
@@ -378,15 +378,16 @@ function allSets() {
   return l;
 }
 function setRow(x) {
-  const link = /^https:\/\/www\.mixcloud\.com\//.test(x.url || '') ? `<a class="ra" href="${esc(x.url)}" target="_blank" rel="noopener" aria-label="Open on Mixcloud">OPEN ↗</a>` : '';
-  return `<div class="set" data-key="${esc(x.key)}"><div class="d">${fmt(x.date)}${link}</div><div class="info"><div class="a">${esc(x.names.join(', '))}</div><div class="v">${esc(x.title)}</div><div class="len">${esc(x.by ? x.by + ' · ' : '')}${fmtLen(x.len)}</div></div><button type="button" class="play fbtn" aria-label="Play preview" title="Play">▶</button><div class="embed" hidden></div></div>`;
+  const src = x.src === 'sc' ? 'SoundCloud' : 'Mixcloud';
+  const link = /^https:\/\/(www\.mixcloud|soundcloud)\.com\//.test(x.url || '') ? `<a class="ra" href="${esc(x.url)}" target="_blank" rel="noopener" aria-label="Open on ${src}">OPEN ↗</a>` : '';
+  return `<div class="set" data-key="${esc(x.key)}" data-src="${x.src === 'sc' ? 'sc' : 'mc'}" data-url="${esc(x.url || '')}"><div class="d">${fmt(x.date)}${link}</div><div class="info"><div class="a">${esc(x.names.join(', '))}</div><div class="v">${esc(x.title)}</div><div class="len">${src} · ${esc(x.by ? x.by + ' · ' : '')}${fmtLen(x.len)}</div></div><button type="button" class="play fbtn" aria-label="Play preview" title="Play">▶</button><div class="embed" hidden></div></div>`;
 }
 function renderSets() {
   $('dur30').classList.toggle('on', state.setMin === 30); $('dur60').classList.toggle('on', state.setMin === 60); $('dur90').classList.toggle('on', state.setMin === 90);
   $('setSort').textContent = state.setSort === 'desc' ? 'Newest first' : 'Oldest first';
   if (!state.artists.length) { $('view').innerHTML = ''; return; }
   const l = allSets();
-  if (!l.length) { $('view').innerHTML = '<div class="muted">' + (setsLoading ? 'Looking for sets on Mixcloud…' : 'No sets of ' + state.setMin + '+ minutes found.') + '</div>'; return; }
+  if (!l.length) { $('view').innerHTML = '<div class="muted">' + (setsLoading ? 'Looking for sets…' : 'No sets of ' + state.setMin + '+ minutes found.') + '</div>'; return; }
   let out = '', cur = '';
   for (const x of l) { const ym = x.date.slice(0, 7); if (ym !== cur) { cur = ym; out += monthHead(ym); } out += setRow(x); }
   $('view').innerHTML = out;
@@ -539,7 +540,9 @@ $('view').addEventListener('click', (e) => {
   if (open) return;
   const f = document.createElement('iframe');
   f.title = 'Mixcloud player'; f.allow = 'autoplay'; f.loading = 'lazy';
-  f.src = 'https://www.mixcloud.com/widget/iframe/?hide_cover=1&mini=1&light=0&autoplay=1&feed=' + encodeURIComponent(row.dataset.key);
+  f.src = row.dataset.src === 'sc'
+    ? 'https://w.soundcloud.com/player/?visual=false&auto_play=true&url=' + encodeURIComponent(row.dataset.url)
+    : 'https://www.mixcloud.com/widget/iframe/?hide_cover=1&mini=1&light=0&autoplay=1&feed=' + encodeURIComponent(row.dataset.key);
   box.appendChild(f); box.hidden = false; btn.classList.add('on'); btn.textContent = '■';
 });
 $('vlist').onclick = () => { state.view = 'list'; save(); render(); };
