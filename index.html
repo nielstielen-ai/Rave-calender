@@ -48,8 +48,20 @@
   button{cursor:pointer;letter-spacing:.08em;text-transform:uppercase;font-size:11px}
   button:hover{border-color:var(--dim);color:var(--hi)}
   button.on{border-color:var(--dim);color:var(--hi)}
-  #vlist:not(.on),#vcal:not(.on){background:var(--bg);color:var(--dim)}
-  #vlist:not(.on):hover,#vcal:not(.on):hover{color:var(--hi)}
+  #vlist:not(.on),#vcal:not(.on),#tabGigs:not(.on),#tabSets:not(.on),#dur30:not(.on),#dur60:not(.on),#dur90:not(.on){background:var(--bg);color:var(--dim)}
+  #vlist:not(.on):hover,#vcal:not(.on):hover,#tabGigs:not(.on):hover,#tabSets:not(.on):hover,#dur30:not(.on):hover,#dur60:not(.on):hover,#dur90:not(.on):hover{color:var(--hi)}
+  [hidden]{display:none!important}
+  .tabs{display:flex;gap:8px;margin-top:-8px}
+  .set{display:grid;grid-template-columns:96px 1fr auto;gap:14px;padding:12px 0;border-bottom:1px solid var(--line);align-items:start}
+  .set .d{color:var(--hi);font-variant-numeric:tabular-nums}
+  .set .a{color:var(--hi)} .set .v{color:var(--dim);margin-top:2px;overflow-wrap:anywhere}
+  .set .len{color:var(--dim);font-variant-numeric:tabular-nums;margin-top:2px}
+  .set a.ra{display:table;margin-top:8px;color:var(--dim);font-size:10px;letter-spacing:.1em;text-decoration:none;border:1px solid var(--line);padding:1px 6px;white-space:nowrap}
+  .set a.ra:hover{color:var(--hi);border-color:var(--dim)}
+  .set .play{height:32px;width:32px;padding:0;display:inline-flex;align-items:center;justify-content:center}
+  .set .play.on{color:var(--accent);border-color:var(--accent)}
+  .set .embed{grid-column:1/-1}
+  .set .embed iframe{display:block;width:100%;height:60px;border:0}
   .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
   .results{border:1px solid var(--line);border-top:0}
   .res{display:grid;grid-template-columns:44px 1fr auto;gap:12px;align-items:center;padding:8px 10px;border-bottom:1px solid var(--line);cursor:pointer;background:var(--panel)}
@@ -96,6 +108,7 @@
   .err{color:var(--accent)}
   @media(max-width:560px){
     .gig{grid-template-columns:72px 1fr 16px auto;gap:10px}
+    .set{grid-template-columns:72px 1fr auto;gap:10px}
     .cell{min-height:56px}.ev{font-size:0;border-left-width:6px;height:6px;margin-top:3px;padding:0}
   }
 </style>
@@ -103,6 +116,7 @@
 <body>
 <div class="wrap">
   <div class="bar top"><h1>RA<span>/</span>GIGS</h1><span id="raven" class="quote">Raven is leven</span></div>
+  <div class="tabs" role="tablist"><button id="tabGigs" class="fbtn on" type="button" role="tab">Gigs</button><button id="tabSets" class="fbtn" type="button" role="tab">Sets</button></div>
 
   <section>
     <div class="searchrow">
@@ -117,7 +131,7 @@
   <section>
     <div class="bar" style="margin-bottom:12px">
       <div class="row">
-        <div class="ms">
+        <div class="ms" id="countryWrap">
           <button id="countryBtn" class="fbtn" type="button" aria-haspopup="true" aria-expanded="false">All countries ▾</button>
           <div id="countryPanel" class="panel" hidden></div>
         </div>
@@ -126,7 +140,13 @@
           <div id="artistPanel" class="panel" hidden></div>
         </div>
       </div>
-      <div class="row">
+      <div class="row" id="setRow" hidden>
+        <button id="dur30" class="fbtn on" type="button">30+ min</button>
+        <button id="dur60" class="fbtn" type="button">60+</button>
+        <button id="dur90" class="fbtn" type="button">90+</button>
+        <button id="setSort" class="fbtn" type="button">Newest first</button>
+      </div>
+      <div class="row" id="viewRow">
         <button id="vlist" class="fbtn on">List</button>
         <button id="vcal" class="fbtn">Calendar</button>
       </div>
@@ -134,22 +154,26 @@
     <div id="view"></div>
   </section>
 
-  <div class="foot" style="padding-top:0"><span style="color:var(--wish)">★ Double-tap</span> an event for your wishlist · <span style="color:var(--bought)">✓ Triple-tap</span> when tickets are bought</div>
+  <div class="foot" id="hint" style="padding-top:0"><span style="color:var(--wish)">★ Double-tap</span> an event for your wishlist · <span style="color:var(--bought)">✓ Triple-tap</span> when tickets are bought</div>
   <div id="status" class="foot"></div>
 </div>
 
 <script>
 const $ = (id) => document.getElementById(id);
 const LS = 'ra-gigs-v1';
-const state = Object.assign({ artists: [], gigs: {}, sort: 'asc', countries: [], artistIds: [], view: 'list', month: null, day: null, variant: 0, collapsed: true, marks: {} },
+const state = Object.assign({ artists: [], gigs: {}, sort: 'asc', countries: [], artistIds: [], view: 'list', month: null, day: null, variant: 0, collapsed: true, marks: {}, tab: 'gigs', sets: {}, setMin: 30, setSort: 'desc' },
   (() => { try { return JSON.parse(localStorage.getItem(LS)) || {}; } catch { return {}; } })());
 state.month = null; state.day = null; state.sort = 'asc';
 if (!state.marks || typeof state.marks !== 'object' || Array.isArray(state.marks)) state.marks = {};
+if (!state.sets || typeof state.sets !== 'object' || Array.isArray(state.sets)) state.sets = {};
+if (state.tab !== 'sets') state.tab = 'gigs';
+if (![30, 60, 90].includes(state.setMin)) state.setMin = 30;
+if (state.setSort !== 'asc') state.setSort = 'desc';
 if (!Array.isArray(state.countries)) state.countries = [];
 if (!Array.isArray(state.artistIds)) state.artistIds = [];
 if (state.artist) { if (!state.artistIds.length) state.artistIds = [state.artist]; delete state.artist; } // older saved single filter
 if (state.country) { if (!state.countries.length) state.countries = [state.country]; delete state.country; } // older saved single filter
-const save = () => { try { localStorage.setItem(LS, JSON.stringify({ artists: state.artists, gigs: state.gigs, sort: state.sort, countries: state.countries, artistIds: state.artistIds, view: state.view, variant: state.variant, collapsed: state.collapsed, marks: state.marks })); } catch {} };
+const save = () => { try { localStorage.setItem(LS, JSON.stringify({ artists: state.artists, gigs: state.gigs, sort: state.sort, countries: state.countries, artistIds: state.artistIds, view: state.view, variant: state.variant, collapsed: state.collapsed, marks: state.marks, tab: state.tab, sets: state.sets, setMin: state.setMin, setSort: state.setSort })); } catch {} };
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const flag = (code) => {
@@ -274,6 +298,8 @@ function renderChips() {
 /* ---------- gigs (collected and cached by the server) ---------- */
 const todayStr = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
 let pollTimer = null, pollCount = 0;
+const statusHtml = { gigs: '', sets: '' };
+const showStatus = () => { $('status').innerHTML = statusHtml[state.tab === 'sets' ? 'sets' : 'gigs']; };
 async function loadGigs() {
   clearTimeout(pollTimer);
   let d;
@@ -281,13 +307,14 @@ async function loadGigs() {
     const r = await fetch('/api/gigs');
     if (!r.ok) throw new Error('HTTP ' + r.status);
     d = await r.json();
-  } catch (e) { $('status').innerHTML = '<span class="err">Could not load gigs: ' + esc(e.message) + '</span>'; return; }
+  } catch (e) { statusHtml.gigs = '<span class="err">Could not load gigs: ' + esc(e.message) + '</span>'; showStatus(); return; }
   state.gigs = d.gigs || {};
   save();
   render();
   const when = d.updatedAt ? new Date(d.updatedAt).toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : '';
-  $('status').innerHTML = esc(d.refreshing ? 'Updating from RA…' : when ? 'Updated ' + when : '') +
+  statusHtml.gigs = esc(d.refreshing ? 'Updating from RA…' : when ? 'Updated ' + when : '') +
     (d.errors && d.errors.length ? '<br><span class="err">' + esc(d.errors.join(' | ')) + '</span>' : '');
+  showStatus();
   if (d.refreshing && pollCount++ < 60) pollTimer = setTimeout(loadGigs, 3000);
 }
 
@@ -314,6 +341,55 @@ function filtered() {
   g = groupGigs(g);
   g.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0) * (state.sort === 'asc' ? 1 : -1));
   return g;
+}
+
+/* ---------- sets (Mixcloud) ---------- */
+let setsPoll = 0, setsPollCount = 0, setsLoading = true;
+async function loadSets() {
+  clearTimeout(setsPoll);
+  let d;
+  try {
+    const r = await fetch('/api/sets');
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    d = await r.json();
+  } catch (e) { setsLoading = false; statusHtml.sets = '<span class="err">Could not load sets: ' + esc(e.message) + '</span>'; showStatus(); return; }
+  state.sets = d.sets || {}; setsLoading = !!d.refreshing; save();
+  if (state.tab === 'sets' && !document.querySelector('.set .embed:not([hidden])')) render(); // don't cut off a playing set
+  const when = d.updatedAt ? new Date(d.updatedAt).toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : '';
+  statusHtml.sets = esc(d.refreshing ? 'Looking for sets on Mixcloud…' : when ? 'Sets from Mixcloud · updated ' + when : 'Sets from Mixcloud') +
+    (d.errors && d.errors.length ? '<br><span class="err">' + esc(d.errors.join(' | ')) + '</span>' : '');
+  showStatus();
+  if (d.refreshing && setsPollCount++ < 60) setsPoll = setTimeout(loadSets, 3000);
+}
+const fmtLen = (sec) => { const h = Math.floor(sec / 3600), m = Math.round((sec % 3600) / 60); return h ? h + 'h ' + String(m).padStart(2, '0') + 'm' : m + ' min'; };
+function allSets() {
+  const m = new Map();
+  for (const a of state.artists) {
+    if (state.artistIds.length && !state.artistIds.includes(a.id)) continue;
+    for (const x of state.sets[a.id] || []) {
+      if (x.len < state.setMin * 60) continue;
+      const e = m.get(x.key);
+      if (e) { if (!e.names.includes(a.name)) e.names.push(a.name); }
+      else m.set(x.key, Object.assign({}, x, { names: [a.name] }));
+    }
+  }
+  const l = [...m.values()];
+  l.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0) * (state.setSort === 'asc' ? 1 : -1));
+  return l;
+}
+function setRow(x) {
+  const link = /^https:\/\/www\.mixcloud\.com\//.test(x.url || '') ? `<a class="ra" href="${esc(x.url)}" target="_blank" rel="noopener" aria-label="Open on Mixcloud">OPEN ↗</a>` : '';
+  return `<div class="set" data-key="${esc(x.key)}"><div class="d">${fmt(x.date)}${link}</div><div class="info"><div class="a">${esc(x.names.join(', '))}</div><div class="v">${esc(x.title)}</div><div class="len">${esc(x.by ? x.by + ' · ' : '')}${fmtLen(x.len)}</div></div><button type="button" class="play fbtn" aria-label="Play preview" title="Play">▶</button><div class="embed" hidden></div></div>`;
+}
+function renderSets() {
+  $('dur30').classList.toggle('on', state.setMin === 30); $('dur60').classList.toggle('on', state.setMin === 60); $('dur90').classList.toggle('on', state.setMin === 90);
+  $('setSort').textContent = state.setSort === 'desc' ? 'Newest first' : 'Oldest first';
+  if (!state.artists.length) { $('view').innerHTML = ''; return; }
+  const l = allSets();
+  if (!l.length) { $('view').innerHTML = '<div class="muted">' + (setsLoading ? 'Looking for sets on Mixcloud…' : 'No sets of ' + state.setMin + '+ minutes found.') + '</div>'; return; }
+  let out = '', cur = '';
+  for (const x of l) { const ym = x.date.slice(0, 7); if (ym !== cur) { cur = ym; out += monthHead(ym); } out += setRow(x); }
+  $('view').innerHTML = out;
 }
 
 /* ---------- render ---------- */
@@ -346,6 +422,11 @@ function listHtml(g) {
   return out;
 }
 function render() {
+  const sets = state.tab === 'sets';
+  $('tabGigs').classList.toggle('on', !sets); $('tabSets').classList.toggle('on', sets);
+  $('countryWrap').hidden = sets; $('viewRow').hidden = sets; $('setRow').hidden = !sets; $('hint').hidden = sets;
+  showStatus();
+  if (sets) { renderSets(); return; }
   const all = allGigs();
   const countries = [...new Set(all.map((g) => g.country).filter(Boolean))].sort();
   state.countries = state.countries.filter((c) => countries.includes(c));
@@ -445,11 +526,27 @@ $('countryPanel').onchange = (e) => {
 $('countryPanel').onclick = (e) => { if (e.target.dataset.clear) { state.countries = []; state.day = null; save(); render(); } };
 document.addEventListener('click', (e) => { if (!e.composedPath().some((el) => el.classList && el.classList.contains('ms'))) setPanel(false); });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') setPanel(false); });
+$('tabGigs').onclick = () => { state.tab = 'gigs'; save(); render(); };
+$('tabSets').onclick = () => { state.tab = 'sets'; save(); render(); setsPollCount = 0; loadSets(); };
+[[30, 'dur30'], [60, 'dur60'], [90, 'dur90']].forEach(([n, id]) => { $(id).onclick = () => { state.setMin = n; save(); render(); }; });
+$('setSort').onclick = () => { state.setSort = state.setSort === 'desc' ? 'asc' : 'desc'; save(); render(); };
+// play a set with Mixcloud's own player, one at a time
+$('view').addEventListener('click', (e) => {
+  const btn = e.target.closest('.set .play'); if (!btn) return;
+  const row = btn.closest('.set'), box = row.querySelector('.embed'), open = !box.hidden;
+  $('view').querySelectorAll('.set .embed').forEach((b) => { b.hidden = true; b.innerHTML = ''; });
+  $('view').querySelectorAll('.set .play').forEach((b) => { b.classList.remove('on'); b.textContent = '▶'; });
+  if (open) return;
+  const f = document.createElement('iframe');
+  f.title = 'Mixcloud player'; f.allow = 'autoplay'; f.loading = 'lazy';
+  f.src = 'https://www.mixcloud.com/widget/iframe/?hide_cover=1&mini=1&light=0&autoplay=1&feed=' + encodeURIComponent(row.dataset.key);
+  box.appendChild(f); box.hidden = false; btn.classList.add('on'); btn.textContent = '■';
+});
 $('vlist').onclick = () => { state.view = 'list'; save(); render(); };
 $('vcal').onclick = () => { state.view = 'cal'; save(); render(); };
 
 renderChips(); render();
-(async () => { await pullArtists(); renderChips(); render(); loadGigs(); loadMarks(); })();
+(async () => { await pullArtists(); renderChips(); render(); loadGigs(); loadMarks(); loadSets(); })();
 /* ---------- "RAVEN IS LEVEN": letters are windows onto a light show ---------- */
 (function ravenLights() {
   const host = $('raven');

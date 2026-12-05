@@ -155,6 +155,73 @@ setInterval(async () => {
   } catch {}
 }, 30 * 60 * 1000).unref();
 
+/* ---------- DJ sets from Mixcloud (open API, no key needed to read) ---------- */
+const MIXCLOUD = process.env.MIXCLOUD_ENDPOINT || 'https://api.mixcloud.com';
+const SETS_FILE = path.join(path.dirname(DATA), 'sets.json');
+const MIN_SET_SECONDS = 30 * 60;
+const norm = (s) => ' ' + String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim() + ' ';
+async function mixcloud(url, tries = 2) {
+  const r = await fetch(url, { headers: { 'User-Agent': 'ra-gigs/1.0' } });
+  const j = await r.json().catch(() => ({}));
+  if (r.status === 403 && tries > 1) { await sleep(Math.min(20, Number(j.retry_after || (j.error && j.error.retry_after)) || 5) * 1000); return mixcloud(url, tries - 1); }
+  if (!r.ok || j.error) throw new Error((j.error && j.error.message) || 'Mixcloud HTTP ' + r.status);
+  return j;
+}
+// Sets that mention the artist (title, uploader or tags) and last 30 minutes or more.
+async function fetchArtistSets(name) {
+  const want = norm(name), out = new Map();
+  let url = `${MIXCLOUD}/search/?type=cloudcast&limit=50&q=${encodeURIComponent(name)}`;
+  for (let page = 0; page < 3 && url; page++) {
+    const j = await mixcloud(url);
+    for (const c of j.data || []) {
+      const len = Number(c.audio_length) || 0;
+      if (len < MIN_SET_SECONDS || !c.key || !c.created_time) continue;
+      const hay = norm([c.name, c.user && (c.user.name || c.user.username), ...(c.tags || []).map((t) => t.name)].join(' | '));
+      if (!hay.includes(want)) continue;
+      out.set(c.key, { key: c.key, url: c.url, title: c.name, by: c.user ? c.user.name || c.user.username : '', date: String(c.created_time).slice(0, 10), len, plays: c.play_count || 0 });
+    }
+    url = (j.paging && j.paging.next) || '';
+    await sleep(500);
+  }
+  return [...out.values()];
+}
+let setsCache = null, setsRunning = false, setsQueued = null, setsLastRun = 0;
+async function getSets() {
+  if (!setsCache) {
+    try { setsCache = JSON.parse(await load('sets', SETS_FILE, 'null')); } catch { setsCache = null; }
+    if (!setsCache || typeof setsCache !== 'object') setsCache = { updatedAt: 0, sets: {}, errors: {} };
+    setsCache.sets = setsCache.sets || {}; setsCache.errors = setsCache.errors || {};
+  }
+  return setsCache;
+}
+async function refreshSets(mode) {
+  if (setsRunning) { setsQueued = setsQueued === 'all' || mode === 'all' ? 'all' : 'missing'; return; }
+  setsRunning = true; setsLastRun = Date.now();
+  try {
+    const artists = JSON.parse(await loadList());
+    const c = await getSets();
+    const ids = new Set(artists.map((a) => String(a.id)));
+    for (const k of Object.keys(c.sets)) if (!ids.has(k)) delete c.sets[k];
+    for (const k of Object.keys(c.errors)) if (!ids.has(k)) delete c.errors[k];
+    if (mode === 'all') c.errors = {};
+    let ok = 0;
+    for (const a of artists) {
+      const id = String(a.id);
+      if (mode === 'missing' && c.sets[id]) continue;
+      try { c.sets[id] = await fetchArtistSets(a.name); delete c.errors[id]; ok++; }
+      catch (e) { c.errors[id] = a.name + ': ' + e.message; }
+      await sleep(600);
+    }
+    if (ok > 0 && (mode === 'all' || !c.updatedAt)) c.updatedAt = Date.now();
+    await save('sets', SETS_FILE, JSON.stringify(c));
+  } catch (e) {
+    console.log('sets refresh failed:', e.message);
+  } finally {
+    setsRunning = false;
+    if (setsQueued) { const m = setsQueued; setsQueued = null; refreshSets(m); }
+  }
+}
+
 /* ---------- http ---------- */
 const json = (res, code, obj) => { res.writeHead(code, { 'Content-Type': 'application/json' }); res.end(typeof obj === 'string' ? obj : JSON.stringify(obj)); };
 
@@ -185,6 +252,7 @@ const server = http.createServer(async (req, res) => {
         await saveList(JSON.stringify(list));
         json(res, 200, { ok: true });
         refresh('missing'); // fetch gigs for newly added artists in the background
+        refreshSets('missing');
       } catch (e) { json(res, 400, { error: e.message }); }
     });
     return;
@@ -223,8 +291,21 @@ const server = http.createServer(async (req, res) => {
     } catch (e) { json(res, 502, { error: e.message }); }
     return;
   }
+  if (u.pathname === '/api/sets' && req.method === 'GET') {
+    try {
+      const c = await getSets();
+      const ids = JSON.parse(await loadList()).map((a) => String(a.id));
+      if (!setsRunning && Date.now() - setsLastRun > 10 * 60 * 1000) {
+        if (Date.now() - c.updatedAt > STALE_MS) refreshSets('all');
+        else if (ids.some((id) => !c.sets[id])) refreshSets('missing');
+      }
+      json(res, 200, { updatedAt: c.updatedAt, sets: c.sets, errors: Object.values(c.errors), refreshing: setsRunning });
+    } catch (e) { json(res, 502, { error: e.message }); }
+    return;
+  }
   if (u.pathname === '/api/refresh' && (req.method === 'POST' || req.method === 'GET')) {
     refresh('all');
+    refreshSets('all');
     json(res, 200, { started: true });
     return;
   }
