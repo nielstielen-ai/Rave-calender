@@ -230,15 +230,47 @@ async function fetchArtistScSets(name) {
   }
   return [...out.values()];
 }
-// Both sources for one artist; one failing does not hide the other.
+
+/* ---------- YouTube (Data API v3, free key from Google Cloud: YOUTUBE_API_KEY) ---------- */
+const YT_KEY = process.env.YOUTUBE_API_KEY;
+const YT_API = process.env.YOUTUBE_API || 'https://www.googleapis.com/youtube/v3';
+const ytOn = () => !!YT_KEY;
+async function ytGet(endpoint, params) {
+  const r = await fetch(`${YT_API}/${endpoint}?${new URLSearchParams({ ...params, key: YT_KEY })}`);
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || j.error) {
+    const reason = j.error && j.error.errors && j.error.errors[0] && j.error.errors[0].reason;
+    throw new Error('YouTube: ' + (reason === 'quotaExceeded' ? 'daily quota used up, try again tomorrow' : (j.error && j.error.message) || 'HTTP ' + r.status));
+  }
+  return j;
+}
+const isoSeconds = (d) => { const m = /^P(?:(\d+)D)?T?(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$/.exec(d || ''); return m ? (+m[1] || 0) * 86400 + (+m[2] || 0) * 3600 + (+m[3] || 0) * 60 + (+m[4] || 0) : 0; };
+// Long videos (over 20 min from YouTube's filter), then the exact length decides: 30 minutes or more.
+async function fetchArtistYtSets(name) {
+  const want = norm(name);
+  const found = await ytGet('search', { part: 'snippet', q: `"${name}" set`, type: 'video', videoDuration: 'long', videoEmbeddable: 'true', order: 'date', maxResults: '50' });
+  const ids = (found.items || []).map((i) => i.id && i.id.videoId).filter(Boolean);
+  if (!ids.length) return [];
+  const det = await ytGet('videos', { part: 'contentDetails,snippet', id: ids.join(','), maxResults: '50' });
+  const out = [];
+  for (const v of det.items || []) {
+    const len = isoSeconds(v.contentDetails && v.contentDetails.duration), sn = v.snippet || {};
+    if (len < MIN_SET_SECONDS || !sn.publishedAt) continue;
+    if (!norm([sn.title, sn.channelTitle, ...(sn.tags || [])].join(' | ')).includes(want)) continue;
+    out.push({ key: 'yt:' + v.id, src: 'yt', url: 'https://www.youtube.com/watch?v=' + v.id, title: sn.title, by: sn.channelTitle || '', date: String(sn.publishedAt).slice(0, 10), len, plays: 0 });
+  }
+  return out;
+}
+// All sources for one artist; one failing does not hide the other.
 async function fetchAllSets(name) {
   const errs = []; let list = [];
   try { list = list.concat(await fetchArtistSets(name)); } catch (e) { errs.push('Mixcloud: ' + e.message); }
   if (scOn()) { try { list = list.concat(await fetchArtistScSets(name)); } catch (e) { errs.push(e.message); } }
+  if (ytOn()) { try { list = list.concat(await fetchArtistYtSets(name)); } catch (e) { errs.push(e.message); } }
   if (errs.length && !list.length) throw new Error(errs.join('; '));
   return list;
 }
-const setSources = () => (scOn() ? 'mc+sc' : 'mc');
+const setSources = () => ['mc', scOn() && 'sc', ytOn() && 'yt'].filter(Boolean).join('+');
 let setsCache = null, setsRunning = false, setsQueued = null, setsLastRun = 0;
 async function getSets() {
   if (!setsCache) {

@@ -62,6 +62,7 @@
   .set .play.on{color:var(--accent);border-color:var(--accent)}
   .set .embed{grid-column:1/-1}
   .set .embed iframe{display:block;width:100%;height:60px;border:0}
+  .set[data-src="yt"] .embed iframe{height:auto;aspect-ratio:16/9}
   .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
   .results{border:1px solid var(--line);border-top:0}
   .res{display:grid;grid-template-columns:44px 1fr auto;gap:12px;align-items:center;padding:8px 10px;border-bottom:1px solid var(--line);cursor:pointer;background:var(--panel)}
@@ -356,7 +357,7 @@ async function loadSets() {
   state.sets = d.sets || {}; setsLoading = !!d.refreshing; save();
   if (state.tab === 'sets' && !document.querySelector('.set .embed:not([hidden])')) render(); // don't cut off a playing set
   const when = d.updatedAt ? new Date(d.updatedAt).toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : '';
-  statusHtml.sets = esc(d.refreshing ? 'Looking for sets…' : when ? 'Sets from ' + (d.sources === 'mc+sc' ? 'Mixcloud + SoundCloud' : 'Mixcloud') + ' · updated ' + when : 'Sets from Mixcloud') +
+  statusHtml.sets = esc(d.refreshing ? 'Looking for sets…' : when ? 'Sets from ' + (d.sources || 'mc').split('+').map((k) => SRC_NAME[k] || k).join(' + ') + ' · updated ' + when : 'Sets from Mixcloud') +
     (d.errors && d.errors.length ? '<br><span class="err">' + esc(d.errors.join(' | ')) + '</span>' : '');
   showStatus();
   if (d.refreshing && setsPollCount++ < 60) setsPoll = setTimeout(loadSets, 3000);
@@ -377,10 +378,11 @@ function allSets() {
   l.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0) * (state.setSort === 'asc' ? 1 : -1));
   return l;
 }
+const SRC_NAME = { mc: 'Mixcloud', sc: 'SoundCloud', yt: 'YouTube' };
 function setRow(x) {
-  const src = x.src === 'sc' ? 'SoundCloud' : 'Mixcloud';
-  const link = /^https:\/\/(www\.mixcloud|soundcloud)\.com\//.test(x.url || '') ? `<a class="ra" href="${esc(x.url)}" target="_blank" rel="noopener" aria-label="Open on ${src}">OPEN ↗</a>` : '';
-  return `<div class="set" data-key="${esc(x.key)}" data-src="${x.src === 'sc' ? 'sc' : 'mc'}" data-url="${esc(x.url || '')}"><div class="d">${fmt(x.date)}${link}</div><div class="info"><div class="a">${esc(x.names.join(', '))}</div><div class="v">${esc(x.title)}</div><div class="len">${src} · ${esc(x.by ? x.by + ' · ' : '')}${fmtLen(x.len)}</div></div><button type="button" class="play fbtn" aria-label="Play preview" title="Play">▶</button><div class="embed" hidden></div></div>`;
+  const src = SRC_NAME[x.src] || 'Mixcloud', sk = SRC_NAME[x.src] ? x.src : 'mc';
+  const link = /^https:\/\/(www\.mixcloud|soundcloud|www\.youtube)\.com\//.test(x.url || '') ? `<a class="ra" href="${esc(x.url)}" target="_blank" rel="noopener" aria-label="Open on ${src}">OPEN ↗</a>` : '';
+  return `<div class="set" data-key="${esc(x.key)}" data-src="${sk}" data-url="${esc(x.url || '')}"><div class="d">${fmt(x.date)}${link}</div><div class="info"><div class="a">${esc(x.names.join(', '))}</div><div class="v">${esc(x.title)}</div><div class="len">${src} · ${esc(x.by ? x.by + ' · ' : '')}${fmtLen(x.len)}</div></div><button type="button" class="play fbtn" aria-label="Play preview" title="Play">▶</button><div class="embed" hidden></div></div>`;
 }
 function renderSets() {
   $('dur30').classList.toggle('on', state.setMin === 30); $('dur60').classList.toggle('on', state.setMin === 60); $('dur90').classList.toggle('on', state.setMin === 90);
@@ -539,10 +541,13 @@ $('view').addEventListener('click', (e) => {
   $('view').querySelectorAll('.set .play').forEach((b) => { b.classList.remove('on'); b.textContent = '▶'; });
   if (open) return;
   const f = document.createElement('iframe');
-  f.title = 'Mixcloud player'; f.allow = 'autoplay'; f.loading = 'lazy';
-  f.src = row.dataset.src === 'sc'
+  f.title = 'Set player'; f.allow = 'autoplay; encrypted-media'; f.loading = 'lazy';
+  const kind = row.dataset.src;
+  f.src = kind === 'sc'
     ? 'https://w.soundcloud.com/player/?visual=false&auto_play=true&url=' + encodeURIComponent(row.dataset.url)
-    : 'https://www.mixcloud.com/widget/iframe/?hide_cover=1&mini=1&light=0&autoplay=1&feed=' + encodeURIComponent(row.dataset.key);
+    : kind === 'yt'
+      ? 'https://www.youtube.com/embed/' + encodeURIComponent(row.dataset.key.slice(3)) + '?autoplay=1&rel=0'
+      : 'https://www.mixcloud.com/widget/iframe/?hide_cover=1&mini=1&light=0&autoplay=1&feed=' + encodeURIComponent(row.dataset.key);
   box.appendChild(f); box.hidden = false; btn.classList.add('on'); btn.textContent = '■';
 });
 $('vlist').onclick = () => { state.view = 'list'; save(); render(); };
