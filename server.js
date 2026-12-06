@@ -186,11 +186,12 @@ async function fetchArtistSets(name) {
   return [...out.values()];
 }
 
-/* ---------- SoundCloud (official API: needs your own app's client id AND secret, set in Render) ---------- */
+/* ---------- SoundCloud (official OAuth API when configured, with automatic public web fallback) ---------- */
 const SC_ID = process.env.SOUNDCLOUD_CLIENT_ID, SC_SECRET = process.env.SOUNDCLOUD_CLIENT_SECRET;
 const SC_TOKEN_URL = process.env.SOUNDCLOUD_TOKEN_URL || 'https://secure.soundcloud.com/oauth/token';
 const SC_API = process.env.SOUNDCLOUD_API || 'https://api.soundcloud.com';
-const scOn = () => !!(SC_ID && SC_SECRET);
+const SC_V2 = process.env.SOUNDCLOUD_V2 || 'https://api-v2.soundcloud.com';
+const scOAuthOn = () => !!(SC_ID && SC_SECRET);
 let scToken = null, scExp = 0;
 async function scAuth() {
   if (scToken && Date.now() < scExp - 60000) return scToken;
@@ -212,23 +213,81 @@ async function scGet(url, tries = 2) {
   if (!r.ok) throw new Error('SoundCloud HTTP ' + r.status);
   return j;
 }
-async function fetchArtistScSets(name) {
+
+// Public SoundCloud web client_id discovery (fallback so SoundCloud works without OAuth keys too)
+let scPubId = process.env.SOUNDCLOUD_PUBLIC_CLIENT_ID || null, scPubExp = 0;
+async function getScPublicClientId(force = false) {
+  if (!force && scPubId && Date.now() < scPubExp) return scPubId;
+  const ua = { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36' };
+  const page = await fetch('https://soundcloud.com/', { headers: ua });
+  if (!page.ok) throw new Error('SoundCloud homepage HTTP ' + page.status);
+  const html = await page.text();
+  const scripts = [...html.matchAll(/<script[^>]+src="(https:\/\/a-v2\.sndcdn\.com\/assets\/[^"]+\.js)"/g)].map((m) => m[1]);
+  for (const src of scripts.slice(-6).reverse()) {
+    const js = await fetch(src, { headers: ua }).then((r) => (r.ok ? r.text() : '')).catch(() => '');
+    const m = /client_id\s*:\s*"([a-zA-Z0-9]{20,40})"/.exec(js) || /client_id=([a-zA-Z0-9]{20,40})/.exec(js);
+    if (m) {
+      scPubId = m[1];
+      scPubExp = Date.now() + 6 * 3600 * 1000;
+      return scPubId;
+    }
+  }
+  throw new Error('Could not resolve SoundCloud public client_id');
+}
+async function scV2Get(url, tries = 2) {
+  const cid = await getScPublicClientId(tries < 2);
+  const sep = url.includes('?') ? '&' : '?';
+  const r = await fetch(`${url}${sep}client_id=${encodeURIComponent(cid)}`, {
+    headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36', Accept: 'application/json' },
+  });
+  if ((r.status === 401 || r.status === 403) && tries > 1) { scPubId = null; return scV2Get(url, tries - 1); }
+  if (r.status === 429) throw new Error('SoundCloud is rate limiting (HTTP 429)');
+  const j = await r.json().catch(() => null);
+  if (!r.ok || !j) throw new Error('SoundCloud HTTP ' + r.status);
+  return j;
+}
+
+function collectScTracks(list, want, out) {
+  for (const t of list) {
+    const len = Math.round((Number(t.duration) || 0) / 1000);
+    if (len < MIN_SET_SECONDS || !t.id || !t.created_at || !/^https:\/\/soundcloud\.com\//.test(t.permalink_url || '')) continue;
+    const hay = norm([t.title, t.user && (t.user.username || t.user.full_name), t.tag_list].join(' | '));
+    if (!hay.includes(want)) continue;
+    out.set('sc:' + t.id, { key: 'sc:' + t.id, src: 'sc', url: t.permalink_url, title: t.title, by: t.user ? t.user.username || '' : '', date: String(t.created_at).slice(0, 10).replace(/\//g, '-'), len, plays: t.playback_count || 0 });
+  }
+}
+
+async function fetchArtistScSetsOAuth(name) {
   const want = norm(name), out = new Map();
   let url = `${SC_API}/tracks?q=${encodeURIComponent(name)}&access=playable&limit=50&linked_partitioning=true`;
   for (let page = 0; page < 3 && url; page++) {
     const j = await scGet(url);
     const list = Array.isArray(j) ? j : (j && j.collection) || [];
-    for (const t of list) {
-      const len = Math.round((Number(t.duration) || 0) / 1000);
-      if (len < MIN_SET_SECONDS || !t.id || !t.created_at || !/^https:\/\/soundcloud\.com\//.test(t.permalink_url || '')) continue;
-      const hay = norm([t.title, t.user && (t.user.username || t.user.full_name), t.tag_list].join(' | '));
-      if (!hay.includes(want)) continue;
-      out.set('sc:' + t.id, { key: 'sc:' + t.id, src: 'sc', url: t.permalink_url, title: t.title, by: t.user ? t.user.username || '' : '', date: String(t.created_at).slice(0, 10).replace(/\//g, '-'), len, plays: t.playback_count || 0 });
-    }
+    collectScTracks(list, want, out);
     url = !Array.isArray(j) && j && j.next_href ? j.next_href : '';
     await sleep(500);
   }
   return [...out.values()];
+}
+
+async function fetchArtistScSetsPublic(name) {
+  const want = norm(name), out = new Map();
+  let url = `${SC_V2}/search/tracks?q=${encodeURIComponent(name)}&limit=50&offset=0&linked_partitioning=1`;
+  for (let page = 0; page < 3 && url; page++) {
+    const j = await scV2Get(url);
+    const list = (j && j.collection) || [];
+    collectScTracks(list, want, out);
+    url = j && j.next_href ? j.next_href : '';
+    await sleep(500);
+  }
+  return [...out.values()];
+}
+
+async function fetchArtistScSets(name) {
+  if (scOAuthOn()) {
+    try { return await fetchArtistScSetsOAuth(name); } catch { /* fallback to public search */ }
+  }
+  return fetchArtistScSetsPublic(name);
 }
 
 /* ---------- YouTube (Data API v3, free key from Google Cloud: YOUTUBE_API_KEY) ---------- */
@@ -265,12 +324,12 @@ async function fetchArtistYtSets(name) {
 async function fetchAllSets(name) {
   const errs = []; let list = [];
   try { list = list.concat(await fetchArtistSets(name)); } catch (e) { errs.push('Mixcloud: ' + e.message); }
-  if (scOn()) { try { list = list.concat(await fetchArtistScSets(name)); } catch (e) { errs.push(e.message); } }
+  try { list = list.concat(await fetchArtistScSets(name)); } catch (e) { errs.push('SoundCloud: ' + e.message); }
   if (ytOn()) { try { list = list.concat(await fetchArtistYtSets(name)); } catch (e) { errs.push(e.message); } }
   if (errs.length && !list.length) throw new Error(errs.join('; '));
   return list;
 }
-const setSources = () => ['mc', scOn() && 'sc', ytOn() && 'yt'].filter(Boolean).join('+');
+const setSources = () => ['mc', 'sc', ytOn() && 'yt'].filter(Boolean).join('+');
 let setsCache = null, setsRunning = false, setsQueued = null, setsLastRun = 0;
 async function getSets() {
   if (!setsCache) {
@@ -386,7 +445,7 @@ const server = http.createServer(async (req, res) => {
         if (Date.now() - c.updatedAt > STALE_MS || c.src !== setSources()) refreshSets('all');
         else if (ids.some((id) => !c.sets[id])) refreshSets('missing');
       }
-      json(res, 200, { updatedAt: c.updatedAt, sets: c.sets, errors: Object.values(c.errors).concat(SC_ID && !SC_SECRET ? ['SoundCloud: add SOUNDCLOUD_CLIENT_SECRET in Render to switch it on'] : []), refreshing: setsRunning, sources: setSources() });
+      json(res, 200, { updatedAt: c.updatedAt, sets: c.sets, errors: Object.values(c.errors), refreshing: setsRunning, sources: setSources() });
     } catch (e) { json(res, 502, { error: e.message }); }
     return;
   }
