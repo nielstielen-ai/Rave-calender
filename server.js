@@ -66,7 +66,8 @@ async function raRetry(q, v) {
 }
 
 const FIELDS = 'id title date startTime contentUrl venue{name area{name country{name urlCode}}}';
-const evQuery = (t) => `query A($id:ID!){artist(id:$id){events(limit:50,type:${t}){${FIELDS}}}}`;
+let withFlyer = true; // flyerFront is not guaranteed by RA's schema, so fall back without it
+const evQuery = (t) => `query A($id:ID!){artist(id:$id){events(limit:50,type:${t}){${FIELDS}${withFlyer ? ' flyerFront' : ''}}}}`;
 const cutoff = () => new Date(Date.now() - 864e5).toISOString().slice(0, 10);
 function compact(e) {
   const area = e.venue && e.venue.area;
@@ -80,6 +81,7 @@ function compact(e) {
     city: area ? area.name : '',
     country: country ? country.name : '',
     cc: country ? country.urlCode : '',
+    pic: /^https:\/\//.test(e.flyerFront || '') ? e.flyerFront : '',
   };
 }
 async function fetchArtistEvents(id) {
@@ -87,7 +89,9 @@ async function fetchArtistEvents(id) {
   let ok = false, firstErr;
   for (const t of ['FROMDATE', 'LATEST']) {
     try {
-      const d = await raRetry(evQuery(t), { id });
+      let d;
+      try { d = await raRetry(evQuery(t), { id }); }
+      catch (err) { if (withFlyer && /flyerFront|Cannot query/i.test(err.message)) { withFlyer = false; d = await raRetry(evQuery(t), { id }); } else throw err; }
       if (!d.artist) throw new Error('artist ' + id + ' not found');
       ok = true;
       for (const e of d.artist.events || []) if (!seen.has(e.id)) seen.set(e.id, e);
@@ -136,7 +140,7 @@ async function refresh(mode) {
       catch (e) { c.errors[id] = a.name + ': ' + e.message; }
       await sleep(600);
     }
-    if (mode === 'all' && okCount > 0) c.updatedAt = Date.now();
+    if (mode === 'all' && okCount > 0) { c.updatedAt = Date.now(); c.v = 2; }
     if (!c.updatedAt && okCount > 0) c.updatedAt = Date.now();
     await save('gigs', GIGS_FILE, JSON.stringify(c));
   } catch (e) {
@@ -432,7 +436,7 @@ const server = http.createServer(async (req, res) => {
   if (u.pathname === '/api/gigs' && req.method === 'GET') {
     try {
       const c = await getCache();
-      if (!running && Date.now() - c.updatedAt > STALE_MS && Date.now() - lastRun > 10 * 60 * 1000) refresh('all');
+      if (!running && (Date.now() - c.updatedAt > STALE_MS || c.v !== 2) && Date.now() - lastRun > 10 * 60 * 1000) refresh('all');
       json(res, 200, { updatedAt: c.updatedAt, gigs: c.gigs, errors: Object.values(c.errors), refreshing: running });
     } catch (e) { json(res, 502, { error: e.message }); }
     return;
