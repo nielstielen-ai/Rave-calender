@@ -84,6 +84,9 @@
   .dock-hint a{color:var(--hi)}
   .dock-frame{position:fixed;left:-420px;bottom:0;width:300px;height:166px;overflow:hidden;opacity:0;pointer-events:none}
   .dock-frame iframe{width:300px;height:166px;border:0}
+  .dock.native .dock-row{display:none}
+  .dock.native .dock-frame{position:static;left:auto;opacity:1;pointer-events:auto;width:100%;height:60px}
+  .dock.native .dock-frame iframe{width:100%;height:60px}
   body.has-dock{padding-bottom:110px}
   .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
   .results{border:1px solid var(--line);border-top:0}
@@ -610,14 +613,9 @@ async function makeSC(row) {
   return { play: () => w.play(), pause: () => w.pause(), seek: (t) => w.seekTo(t * 1000), destroy: () => f.remove() };
 }
 async function makeMC(row) {
-  await loadScript('https://widget.mixcloud.com/media/js/widgetApi.js');
-  const f = hiddenFrame('https://www.mixcloud.com/widget/iframe/?hide_cover=1&mini=1&light=0&hide_artwork=1&autoplay=1&feed=' + encodeURIComponent(row.dataset.key));
-  const w = Mixcloud.PlayerWidget(f);
-  await w.ready;
-  w.events.play.on(() => dockState(true)); w.events.pause.on(() => dockState(false)); w.events.ended.on(() => dockState(false, true));
-  w.events.progress.on((pos, dur) => dockShowPos(pos, dur));
-  w.play();
-  return { play: () => w.play(), pause: () => w.pause(), seek: (t) => w.seek(t), destroy: () => f.remove() };
+  // Mixcloud only lets its widget be controlled while it is visible, so its own mini player is shown in the dock
+  const f = hiddenFrame('https://www.mixcloud.com/widget/iframe/?hide_cover=1&mini=1&light=0&autoplay=1&feed=' + encodeURIComponent(row.dataset.key));
+  return { play() {}, pause() {}, seek() {}, destroy: () => f.remove() };
 }
 function loadYT() {
   if (window.YT && window.YT.Player) return Promise.resolve();
@@ -649,7 +647,7 @@ function closeDock() {
   dock.token++; clearTimeout(dock.hintTimer);
   if (dock.ctl) { try { dock.ctl.destroy(); } catch {} dock.ctl = null; }
   activeSetKey = null; dock.playing = false; dock.len = 0;
-  $('dock').hidden = true; $('dockFrame').innerHTML = ''; $('dockMeta').innerHTML = ''; $('dockHint').hidden = true;
+  $('dock').hidden = true; $('dock').classList.remove('native'); $('dockFrame').innerHTML = ''; $('dockMeta').innerHTML = ''; $('dockHint').hidden = true;
   document.body.classList.remove('has-dock'); document.body.style.paddingBottom = '';
   dockState(false); dockShowPos(0);
   syncPlayButtons();
@@ -669,12 +667,13 @@ $('view').addEventListener('click', async (e) => {
   const token = ++dock.token, kind = row.dataset.src;
   activeSetKey = key; dock.len = Number(row.dataset.len) || 0;
   $('dockMeta').innerHTML = esc(row.dataset.artist || '') + ' <span>— ' + esc(row.dataset.title || '') + '</span>';
+  $('dock').classList.toggle('native', kind === 'mc');
   $('dock').hidden = false; document.body.classList.add('has-dock');
   dockState(false); dockShowPos(0, dock.len);
   document.body.style.paddingBottom = $('dock').offsetHeight + 12 + 'px'; // keep the last rows reachable above the dock
   syncPlayButtons();
   const hint = (msg) => { $('dockHint').innerHTML = esc(msg) + (row.dataset.url ? ' <a href="' + esc(row.dataset.url) + '" target="_blank" rel="noopener">Open it ↗</a>' : ''); $('dockHint').hidden = false; };
-  dock.hintTimer = setTimeout(() => { if (token === dock.token && !dock.playing) hint('Not starting? Tap ▶ once, or'); }, 6000);
+  dock.hintTimer = setTimeout(() => { if (token === dock.token && !dock.playing && kind !== 'mc') hint('Not starting? Tap ▶ once, or'); }, 6000);
   try {
     const ctl = await (kind === 'sc' ? makeSC(row) : kind === 'yt' ? makeYT(row) : makeMC(row));
     if (token !== dock.token) { ctl.destroy(); return; }
