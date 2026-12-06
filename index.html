@@ -309,7 +309,7 @@ async function doSearch(t) {
 /* ---------- artists ---------- */
 function addArtist(a) {
   if (state.artists.some((x) => x.id === a.id)) return;
-  state.artists.push(a); save(); renderChips(); pollCount = 0; pushArtists().then(() => loadGigs());
+  state.artists.push(a); save(); renderChips(); pollCount = 0; setsPollCount = 0; setsLoading = true; render(); pushArtists().then(() => { loadGigs(); loadSets(); });
 }
 function removeArtist(id) {
   state.artists = state.artists.filter((a) => a.id !== id);
