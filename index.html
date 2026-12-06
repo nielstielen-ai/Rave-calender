@@ -67,10 +67,24 @@
   .dock-meta span{color:var(--dim)}
   .dock-close{background:none;border:1px solid var(--line);color:var(--dim);font:inherit;font-size:10px;padding:2px 7px;cursor:pointer;flex:none}
   .dock-close:hover{color:var(--hi);border-color:var(--dim)}
-  .dock iframe{display:block;width:100%;height:60px;border:0}
-  .dock[data-src="yt"] iframe{height:auto;max-height:200px;aspect-ratio:16/9}
-  .dock[data-src="sc"] iframe{height:166px}
-  body.has-dock{padding-bottom:112px}
+  .dock-row{display:flex;align-items:center;gap:10px}
+  .dock-play{width:38px;height:38px;flex:none;padding:0;display:inline-flex;align-items:center;justify-content:center;font-size:13px;letter-spacing:0}
+  .dock-play.on{border-color:var(--accent);color:var(--accent)}
+  .dock-time{flex:none;min-width:36px;font-size:11px;color:var(--dim);font-variant-numeric:tabular-nums;text-align:center}
+  .dock-seek{flex:1;min-width:0;height:28px;margin:0;padding:0;border:0!important;background:transparent!important;box-shadow:none;cursor:pointer;-webkit-appearance:none;appearance:none;touch-action:none}
+  .dock-seek:focus{outline:none}
+  .dock-seek::-webkit-slider-runnable-track{height:3px;background:linear-gradient(90deg,var(--accent) var(--p,0%),var(--line) var(--p,0%))}
+  .dock-seek::-webkit-slider-thumb{-webkit-appearance:none;width:13px;height:13px;margin-top:-5px;background:var(--hi);border:0;border-radius:0}
+  .dock-seek::-moz-range-track{height:3px;background:var(--line)}
+  .dock-seek::-moz-range-progress{height:3px;background:var(--accent)}
+  .dock-seek::-moz-range-thumb{width:13px;height:13px;background:var(--hi);border:0;border-radius:0}
+  .dock-video{flex:none;width:112px;height:63px;background:#000}
+  .dock-video iframe{display:block;width:100%;height:100%;border:0}
+  .dock-hint{margin-top:4px;font-size:11px;color:var(--dim)}
+  .dock-hint a{color:var(--hi)}
+  .dock-frame{position:fixed;left:-420px;bottom:0;width:300px;height:166px;overflow:hidden;opacity:0;pointer-events:none}
+  .dock-frame iframe{width:300px;height:166px;border:0}
+  body.has-dock{padding-bottom:110px}
   .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
   .results{border:1px solid var(--line);border-top:0}
   .res{display:grid;grid-template-columns:44px 1fr auto;gap:12px;align-items:center;padding:8px 10px;border-bottom:1px solid var(--line);cursor:pointer;background:var(--panel)}
@@ -173,7 +187,15 @@
       <div class="dock-meta" id="dockMeta"></div>
       <button type="button" class="dock-close" id="dockClose" aria-label="Close player">✕</button>
     </div>
-    <div id="dockFrame"></div>
+    <div class="dock-row">
+      <div id="dockVideo" class="dock-video" hidden></div>
+      <button type="button" class="dock-play fbtn" id="dockPlay" aria-label="Play or pause">▶</button>
+      <span class="dock-time" id="dockCur">0:00</span>
+      <input type="range" class="dock-seek" id="dockSeek" min="0" max="100" step="1" value="0" aria-label="Seek">
+      <span class="dock-time" id="dockDur">0:00</span>
+    </div>
+    <div class="dock-hint" id="dockHint" hidden></div>
+    <div class="dock-frame" id="dockFrame" aria-hidden="true"></div>
   </div>
 </div>
 <script>
@@ -400,7 +422,7 @@ const SRC_NAME = { mc: 'Mixcloud', sc: 'SoundCloud', yt: 'YouTube' };
 function setRow(x) {
   const src = SRC_NAME[x.src] || 'Mixcloud', sk = SRC_NAME[x.src] ? x.src : 'mc';
   const link = /^https:\/\/(www\.mixcloud|soundcloud|www\.youtube)\.com\//.test(x.url || '') ? `<a class="ra" href="${esc(x.url)}" target="_blank" rel="noopener" aria-label="Open on ${src}">OPEN ↗</a>` : '';
-  return `<div class="set" data-key="${esc(x.key)}" data-src="${sk}" data-url="${esc(x.url || '')}" data-artist="${esc(x.names.join(', '))}" data-title="${esc(x.title || '')}"><div class="d">${fmt(x.date)}${link}</div><div class="info"><div class="a">${esc(x.names.join(', '))}</div><div class="v">${esc(x.title)}</div><div class="len">${src} · ${esc(x.by ? x.by + ' · ' : '')}${fmtLen(x.len)}</div></div><button type="button" class="play fbtn" aria-label="Play preview" title="Play">▶</button></div>`;
+  return `<div class="set" data-key="${esc(x.key)}" data-src="${sk}" data-url="${esc(x.url || '')}" data-artist="${esc(x.names.join(', '))}" data-title="${esc(x.title || '')}" data-len="${Number(x.len) || 0}"><div class="d">${fmt(x.date)}${link}</div><div class="info"><div class="a">${esc(x.names.join(', '))}</div><div class="v">${esc(x.title)}</div><div class="len">${src} · ${esc(x.by ? x.by + ' · ' : '')}${fmtLen(x.len)}</div></div><button type="button" class="play fbtn" aria-label="Play preview" title="Play">▶</button></div>`;
 }
 function renderSets() {
   $('dur30').classList.toggle('on', state.setMin === 30); $('dur60').classList.toggle('on', state.setMin === 60); $('dur90').classList.toggle('on', state.setMin === 90);
@@ -551,7 +573,71 @@ $('tabGigs').onclick = () => { state.tab = 'gigs'; save(); render(); };
 $('tabSets').onclick = () => { state.tab = 'sets'; save(); render(); setsPollCount = 0; loadSets(); };
 [[30, 'dur30'], [60, 'dur60'], [90, 'dur90']].forEach(([n, id]) => { $(id).onclick = () => { state.setMin = n; save(); render(); }; });
 $('setSort').onclick = () => { state.setSort = state.setSort === 'desc' ? 'asc' : 'desc'; save(); render(); };
-// sets play in one player docked at the bottom of the screen
+// sets play in one docked bar with our own controls; the real players run hidden underneath
+const dock = { ctl: null, token: 0, scrub: false, playing: false, len: 0, hintTimer: 0 };
+const fmtClock = (t) => { t = Math.max(0, Math.floor(t || 0)); const h = Math.floor(t / 3600), m = Math.floor((t % 3600) / 60), x = t % 60; return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(x).padStart(2, '0'); };
+const loaded = {};
+const loadScript = (src) => loaded[src] || (loaded[src] = new Promise((ok, bad) => {
+  const el = document.createElement('script'); el.src = src; el.async = true;
+  el.onload = ok; el.onerror = () => { delete loaded[src]; bad(new Error('could not load ' + src)); };
+  document.head.appendChild(el);
+}));
+function dockShowPos(pos, dur) {
+  if (dur) dock.len = dur;
+  const max = Math.max(1, Math.floor(dock.len || 1));
+  $('dockSeek').max = String(max); $('dockDur').textContent = fmtClock(dock.len);
+  if (dock.scrub) return;
+  const p = Math.min(max, Math.max(0, pos || 0));
+  $('dockSeek').value = String(Math.floor(p)); $('dockSeek').style.setProperty('--p', (p / max) * 100 + '%'); $('dockCur').textContent = fmtClock(p);
+}
+function dockState(playing, ended) {
+  dock.playing = !!playing;
+  $('dockPlay').textContent = playing ? '❚❚' : '▶'; $('dockPlay').classList.toggle('on', !!playing);
+  if (playing) { clearTimeout(dock.hintTimer); $('dockHint').hidden = true; }
+  if (ended) dockShowPos(0);
+}
+const hiddenFrame = (src) => {
+  const f = document.createElement('iframe'); f.title = 'Set player'; f.allow = 'autoplay; encrypted-media'; f.src = src;
+  $('dockFrame').appendChild(f); return f;
+};
+async function makeSC(row) {
+  await loadScript('https://w.soundcloud.com/player/api.js');
+  const f = hiddenFrame('https://w.soundcloud.com/player/?visual=false&auto_play=true&hide_related=true&show_comments=false&show_reposts=false&show_teaser=false&url=' + encodeURIComponent(row.dataset.url));
+  const w = SC.Widget(f), E = SC.Widget.Events;
+  w.bind(E.READY, () => w.play());
+  w.bind(E.PLAY, () => dockState(true)); w.bind(E.PAUSE, () => dockState(false)); w.bind(E.FINISH, () => dockState(false, true));
+  w.bind(E.PLAY_PROGRESS, (d) => dockShowPos(d.currentPosition / 1000));
+  return { play: () => w.play(), pause: () => w.pause(), seek: (t) => w.seekTo(t * 1000), destroy: () => f.remove() };
+}
+async function makeMC(row) {
+  await loadScript('https://widget.mixcloud.com/media/js/widgetApi.js');
+  const f = hiddenFrame('https://www.mixcloud.com/widget/iframe/?hide_cover=1&mini=1&light=0&hide_artwork=1&autoplay=1&feed=' + encodeURIComponent(row.dataset.key));
+  const w = Mixcloud.PlayerWidget(f);
+  await w.ready;
+  w.events.play.on(() => dockState(true)); w.events.pause.on(() => dockState(false)); w.events.ended.on(() => dockState(false, true));
+  w.events.progress.on((pos, dur) => dockShowPos(pos, dur));
+  w.play();
+  return { play: () => w.play(), pause: () => w.pause(), seek: (t) => w.seek(t), destroy: () => f.remove() };
+}
+function loadYT() {
+  if (window.YT && window.YT.Player) return Promise.resolve();
+  return new Promise((ok, bad) => {
+    const prev = window.onYouTubeIframeAPIReady;
+    window.onYouTubeIframeAPIReady = () => { if (prev) prev(); ok(); };
+    loadScript('https://www.youtube.com/iframe_api').catch(bad);
+  });
+}
+async function makeYT(row) {
+  await loadYT();
+  const holder = document.createElement('div'); $('dockVideo').innerHTML = ''; $('dockVideo').appendChild(holder); $('dockVideo').hidden = false; // YouTube asks for a visible player
+  const p = new YT.Player(holder, {
+    width: 112, height: 63, videoId: row.dataset.key.slice(3),
+    playerVars: { autoplay: 1, playsinline: 1, rel: 0, modestbranding: 1, controls: 0, disablekb: 1 },
+    events: { onReady: (e) => e.target.playVideo(), onStateChange: (e) => dockState(e.data === 1, e.data === 0) },
+  });
+  const tick = setInterval(() => { if (p.getCurrentTime) dockShowPos(p.getCurrentTime(), p.getDuration()); }, 500);
+  return { play: () => p.playVideo(), pause: () => p.pauseVideo(), seek: (t) => p.seekTo(t, true), destroy: () => { clearInterval(tick); try { p.destroy(); } catch {} $('dockVideo').hidden = true; $('dockVideo').innerHTML = ''; } };
+}
 function syncPlayButtons() {
   $('view').querySelectorAll('.set').forEach((row) => {
     const btn = row.querySelector('.play'); if (!btn) return;
@@ -560,31 +646,40 @@ function syncPlayButtons() {
   });
 }
 function closeDock() {
-  activeSetKey = null;
-  $('dock').hidden = true; $('dock').removeAttribute('data-src');
-  $('dockFrame').innerHTML = ''; $('dockMeta').innerHTML = '';
+  dock.token++; clearTimeout(dock.hintTimer);
+  if (dock.ctl) { try { dock.ctl.destroy(); } catch {} dock.ctl = null; }
+  activeSetKey = null; dock.playing = false; dock.len = 0;
+  $('dock').hidden = true; $('dockFrame').innerHTML = ''; $('dockMeta').innerHTML = ''; $('dockHint').hidden = true;
   document.body.classList.remove('has-dock'); document.body.style.paddingBottom = '';
+  dockState(false); dockShowPos(0);
   syncPlayButtons();
 }
 $('dockClose').onclick = closeDock;
-$('view').addEventListener('click', (e) => {
+$('dockPlay').onclick = () => { if (dock.ctl) (dock.playing ? dock.ctl.pause() : dock.ctl.play()); };
+$('dockSeek').addEventListener('input', () => {
+  dock.scrub = true; const v = Number($('dockSeek').value), max = Number($('dockSeek').max) || 1;
+  $('dockCur').textContent = fmtClock(v); $('dockSeek').style.setProperty('--p', (v / max) * 100 + '%');
+});
+$('dockSeek').addEventListener('change', () => { const v = Number($('dockSeek').value); dock.scrub = false; if (dock.ctl) dock.ctl.seek(v); });
+$('view').addEventListener('click', async (e) => {
   const btn = e.target.closest('.set .play'); if (!btn) return;
   const row = btn.closest('.set'), key = row.dataset.key;
   if (activeSetKey === key) { closeDock(); return; }
-  const kind = row.dataset.src, f = document.createElement('iframe');
-  f.title = 'Set player'; f.allow = 'autoplay; encrypted-media';
-  f.src = kind === 'sc'
-    ? 'https://w.soundcloud.com/player/?visual=false&auto_play=true&hide_related=true&show_comments=false&show_reposts=false&show_teaser=false&color=%23ff3b2f&url=' + encodeURIComponent(row.dataset.url)
-    : kind === 'yt'
-      ? 'https://www.youtube.com/embed/' + encodeURIComponent(key.slice(3)) + '?autoplay=1&rel=0'
-      : 'https://www.mixcloud.com/widget/iframe/?hide_cover=1&mini=1&light=0&autoplay=1&feed=' + encodeURIComponent(key);
-  activeSetKey = key;
-  $('dock').dataset.src = kind;
+  closeDock();
+  const token = ++dock.token, kind = row.dataset.src;
+  activeSetKey = key; dock.len = Number(row.dataset.len) || 0;
   $('dockMeta').innerHTML = esc(row.dataset.artist || '') + ' <span>— ' + esc(row.dataset.title || '') + '</span>';
-  $('dockFrame').innerHTML = ''; $('dockFrame').appendChild(f);
   $('dock').hidden = false; document.body.classList.add('has-dock');
+  dockState(false); dockShowPos(0, dock.len);
   document.body.style.paddingBottom = $('dock').offsetHeight + 12 + 'px'; // keep the last rows reachable above the dock
   syncPlayButtons();
+  const hint = (msg) => { $('dockHint').innerHTML = esc(msg) + (row.dataset.url ? ' <a href="' + esc(row.dataset.url) + '" target="_blank" rel="noopener">Open it ↗</a>' : ''); $('dockHint').hidden = false; };
+  dock.hintTimer = setTimeout(() => { if (token === dock.token && !dock.playing) hint('Not starting? Tap ▶ once, or'); }, 6000);
+  try {
+    const ctl = await (kind === 'sc' ? makeSC(row) : kind === 'yt' ? makeYT(row) : makeMC(row));
+    if (token !== dock.token) { ctl.destroy(); return; }
+    dock.ctl = ctl;
+  } catch (err) { if (token === dock.token) hint('The player could not load.'); }
 });
 $('vlist').onclick = () => { state.view = 'list'; save(); render(); };
 $('vcal').onclick = () => { state.view = 'cal'; save(); render(); };
@@ -688,7 +783,8 @@ renderChips(); render();
     ctx.globalCompositeOperation = 'source-over';
   }
 
-  const loop = (t) => { frame(t); raf = requestAnimationFrame(loop); };
+  let skipOdd = false;
+  const loop = (t) => { if (!document.body.classList.contains('has-dock') || (skipOdd = !skipOdd)) frame(t); raf = requestAnimationFrame(loop); }; // half the frames while a set plays
   function start() {
     host.replaceWith(cv);
     fit();
