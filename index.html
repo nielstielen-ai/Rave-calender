@@ -60,9 +60,16 @@
   .set a.ra:hover{color:var(--hi);border-color:var(--dim)}
   .set .play{height:32px;width:32px;padding:0;display:inline-flex;align-items:center;justify-content:center}
   .set .play.on{color:var(--accent);border-color:var(--accent)}
-  .set .embed{grid-column:1/-1}
-  .set .embed iframe{display:block;width:100%;height:60px;border:0}
-  .set[data-src="yt"] .embed iframe{height:auto;aspect-ratio:16/9}
+  .dock{position:fixed;left:0;right:0;bottom:0;z-index:40;background:var(--panel);border-top:1px solid var(--line);box-shadow:0 -8px 24px rgba(0,0,0,.55);padding-bottom:env(safe-area-inset-bottom,0px)}
+  .dock-inner{max-width:960px;margin:0 auto;padding:8px 18px 10px}
+  .dock-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:6px;font-size:11px;color:var(--dim)}
+  .dock-meta{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--hi)}
+  .dock-meta span{color:var(--dim)}
+  .dock-close{background:none;border:1px solid var(--line);color:var(--dim);font:inherit;font-size:10px;padding:2px 7px;cursor:pointer;flex:none}
+  .dock-close:hover{color:var(--hi);border-color:var(--dim)}
+  .dock iframe{display:block;width:100%;height:60px;border:0}
+  .dock[data-src="yt"] iframe{height:auto;max-height:200px;aspect-ratio:16/9}
+  body.has-dock{padding-bottom:112px}
   .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
   .results{border:1px solid var(--line);border-top:0}
   .res{display:grid;grid-template-columns:44px 1fr auto;gap:12px;align-items:center;padding:8px 10px;border-bottom:1px solid var(--line);cursor:pointer;background:var(--panel)}
@@ -159,6 +166,15 @@
   <div id="status" class="foot"></div>
 </div>
 
+<div id="dock" class="dock" hidden>
+  <div class="dock-inner">
+    <div class="dock-bar">
+      <div class="dock-meta" id="dockMeta"></div>
+      <button type="button" class="dock-close" id="dockClose" aria-label="Close player">✕</button>
+    </div>
+    <div id="dockFrame"></div>
+  </div>
+</div>
 <script>
 const $ = (id) => document.getElementById(id);
 const LS = 'ra-gigs-v1';
@@ -345,6 +361,7 @@ function filtered() {
 }
 
 /* ---------- sets (Mixcloud) ---------- */
+let activeSetKey = null;
 let setsPoll = 0, setsPollCount = 0, setsLoading = true;
 async function loadSets() {
   clearTimeout(setsPoll);
@@ -355,7 +372,7 @@ async function loadSets() {
     d = await r.json();
   } catch (e) { setsLoading = false; statusHtml.sets = '<span class="err">Could not load sets: ' + esc(e.message) + '</span>'; showStatus(); return; }
   state.sets = d.sets || {}; setsLoading = !!d.refreshing; save();
-  if (state.tab === 'sets' && !document.querySelector('.set .embed:not([hidden])')) render(); // don't cut off a playing set
+  if (state.tab === 'sets' && !activeSetKey) render(); // don't cut off a playing set
   const when = d.updatedAt ? new Date(d.updatedAt).toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : '';
   statusHtml.sets = esc(d.refreshing ? 'Looking for sets…' : when ? 'Sets from ' + (d.sources || 'mc').split('+').map((k) => SRC_NAME[k] || k).join(' + ') + ' · updated ' + when : 'Sets from Mixcloud') +
     (d.errors && d.errors.length ? '<br><span class="err">' + esc(d.errors.join(' | ')) + '</span>' : '');
@@ -382,7 +399,7 @@ const SRC_NAME = { mc: 'Mixcloud', sc: 'SoundCloud', yt: 'YouTube' };
 function setRow(x) {
   const src = SRC_NAME[x.src] || 'Mixcloud', sk = SRC_NAME[x.src] ? x.src : 'mc';
   const link = /^https:\/\/(www\.mixcloud|soundcloud|www\.youtube)\.com\//.test(x.url || '') ? `<a class="ra" href="${esc(x.url)}" target="_blank" rel="noopener" aria-label="Open on ${src}">OPEN ↗</a>` : '';
-  return `<div class="set" data-key="${esc(x.key)}" data-src="${sk}" data-url="${esc(x.url || '')}"><div class="d">${fmt(x.date)}${link}</div><div class="info"><div class="a">${esc(x.names.join(', '))}</div><div class="v">${esc(x.title)}</div><div class="len">${src} · ${esc(x.by ? x.by + ' · ' : '')}${fmtLen(x.len)}</div></div><button type="button" class="play fbtn" aria-label="Play preview" title="Play">▶</button><div class="embed" hidden></div></div>`;
+  return `<div class="set" data-key="${esc(x.key)}" data-src="${sk}" data-url="${esc(x.url || '')}" data-artist="${esc(x.names.join(', '))}" data-title="${esc(x.title || '')}"><div class="d">${fmt(x.date)}${link}</div><div class="info"><div class="a">${esc(x.names.join(', '))}</div><div class="v">${esc(x.title)}</div><div class="len">${src} · ${esc(x.by ? x.by + ' · ' : '')}${fmtLen(x.len)}</div></div><button type="button" class="play fbtn" aria-label="Play preview" title="Play">▶</button></div>`;
 }
 function renderSets() {
   $('dur30').classList.toggle('on', state.setMin === 30); $('dur60').classList.toggle('on', state.setMin === 60); $('dur90').classList.toggle('on', state.setMin === 90);
@@ -429,7 +446,7 @@ function render() {
   $('tabGigs').classList.toggle('on', !sets); $('tabSets').classList.toggle('on', sets);
   $('countryWrap').hidden = sets; $('viewRow').hidden = sets; $('setRow').hidden = !sets; $('hint').hidden = sets;
   showStatus();
-  if (sets) { renderSets(); return; }
+  if (sets) { renderSets(); syncPlayButtons(); return; }
   const all = allGigs();
   const countries = [...new Set(all.map((g) => g.country).filter(Boolean))].sort();
   state.countries = state.countries.filter((c) => countries.includes(c));
@@ -533,22 +550,40 @@ $('tabGigs').onclick = () => { state.tab = 'gigs'; save(); render(); };
 $('tabSets').onclick = () => { state.tab = 'sets'; save(); render(); setsPollCount = 0; loadSets(); };
 [[30, 'dur30'], [60, 'dur60'], [90, 'dur90']].forEach(([n, id]) => { $(id).onclick = () => { state.setMin = n; save(); render(); }; });
 $('setSort').onclick = () => { state.setSort = state.setSort === 'desc' ? 'asc' : 'desc'; save(); render(); };
-// play a set with Mixcloud's own player, one at a time
+// sets play in one player docked at the bottom of the screen
+function syncPlayButtons() {
+  $('view').querySelectorAll('.set').forEach((row) => {
+    const btn = row.querySelector('.play'); if (!btn) return;
+    const on = !!activeSetKey && row.dataset.key === activeSetKey;
+    btn.classList.toggle('on', on); btn.textContent = on ? '■' : '▶';
+  });
+}
+function closeDock() {
+  activeSetKey = null;
+  $('dock').hidden = true; $('dock').removeAttribute('data-src');
+  $('dockFrame').innerHTML = ''; $('dockMeta').innerHTML = '';
+  document.body.classList.remove('has-dock'); document.body.style.paddingBottom = '';
+  syncPlayButtons();
+}
+$('dockClose').onclick = closeDock;
 $('view').addEventListener('click', (e) => {
   const btn = e.target.closest('.set .play'); if (!btn) return;
-  const row = btn.closest('.set'), box = row.querySelector('.embed'), open = !box.hidden;
-  $('view').querySelectorAll('.set .embed').forEach((b) => { b.hidden = true; b.innerHTML = ''; });
-  $('view').querySelectorAll('.set .play').forEach((b) => { b.classList.remove('on'); b.textContent = '▶'; });
-  if (open) return;
-  const f = document.createElement('iframe');
-  f.title = 'Set player'; f.allow = 'autoplay; encrypted-media'; f.loading = 'lazy';
-  const kind = row.dataset.src;
+  const row = btn.closest('.set'), key = row.dataset.key;
+  if (activeSetKey === key) { closeDock(); return; }
+  const kind = row.dataset.src, f = document.createElement('iframe');
+  f.title = 'Set player'; f.allow = 'autoplay; encrypted-media';
   f.src = kind === 'sc'
     ? 'https://w.soundcloud.com/player/?visual=false&auto_play=true&url=' + encodeURIComponent(row.dataset.url)
     : kind === 'yt'
-      ? 'https://www.youtube.com/embed/' + encodeURIComponent(row.dataset.key.slice(3)) + '?autoplay=1&rel=0'
-      : 'https://www.mixcloud.com/widget/iframe/?hide_cover=1&mini=1&light=0&autoplay=1&feed=' + encodeURIComponent(row.dataset.key);
-  box.appendChild(f); box.hidden = false; btn.classList.add('on'); btn.textContent = '■';
+      ? 'https://www.youtube.com/embed/' + encodeURIComponent(key.slice(3)) + '?autoplay=1&rel=0'
+      : 'https://www.mixcloud.com/widget/iframe/?hide_cover=1&mini=1&light=0&autoplay=1&feed=' + encodeURIComponent(key);
+  activeSetKey = key;
+  $('dock').dataset.src = kind;
+  $('dockMeta').innerHTML = esc(row.dataset.artist || '') + ' <span>— ' + esc(row.dataset.title || '') + '</span>';
+  $('dockFrame').innerHTML = ''; $('dockFrame').appendChild(f);
+  $('dock').hidden = false; document.body.classList.add('has-dock');
+  document.body.style.paddingBottom = $('dock').offsetHeight + 12 + 'px'; // keep the last rows reachable above the dock
+  syncPlayButtons();
 });
 $('vlist').onclick = () => { state.view = 'list'; save(); render(); };
 $('vcal').onclick = () => { state.view = 'cal'; save(); render(); };
