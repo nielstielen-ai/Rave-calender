@@ -147,7 +147,7 @@ async function refresh(mode) {
       catch (e) { c.errors[id] = a.name + ': ' + e.message; }
       await sleep(600);
     }
-    if (mode === 'all' && okCount > 0) { c.updatedAt = Date.now(); c.v = 2; }
+    if (mode === 'all' && okCount > 0) { c.updatedAt = Date.now(); c.v = 3; }
     if (!c.updatedAt && okCount > 0) c.updatedAt = Date.now();
     await save('gigs', GIGS_FILE, JSON.stringify(c));
   } catch (e) {
@@ -443,7 +443,7 @@ const server = http.createServer(async (req, res) => {
   if (u.pathname === '/api/gigs' && req.method === 'GET') {
     try {
       const c = await getCache();
-      if (!running && (Date.now() - c.updatedAt > STALE_MS || c.v !== 2) && Date.now() - lastRun > 10 * 60 * 1000) refresh('all');
+      if (!running && (Date.now() - c.updatedAt > STALE_MS || c.v !== 3) && Date.now() - lastRun > 10 * 60 * 1000) refresh('all');
       json(res, 200, { updatedAt: c.updatedAt, gigs: c.gigs, errors: Object.values(c.errors), refreshing: running, flyer: FLYER_OPTS[flyerIdx].trim() || 'none', flyerNote });
     } catch (e) { json(res, 502, { error: e.message }); }
     return;
