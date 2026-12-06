@@ -52,7 +52,7 @@
   #vlist:not(.on):hover,#vcal:not(.on):hover,#tabGigs:not(.on):hover,#tabSets:not(.on):hover,#dur30:not(.on):hover,#dur60:not(.on):hover,#dur90:not(.on):hover{color:var(--hi)}
   [hidden]{display:none!important}
   .tabs{display:flex;gap:8px;margin-top:-8px}
-  .set .thumb{width:44px;height:44px;object-fit:cover;background:var(--panel);display:block}
+  .set .thumb{width:44px;height:44px;object-fit:cover;background:var(--panel);display:block;align-self:start}
   .set{display:grid;grid-template-columns:96px 44px 1fr auto;gap:14px;padding:12px 0;border-bottom:1px solid var(--line);align-items:start}
   .set .d{color:var(--hi);font-variant-numeric:tabular-nums}
   .set .a{color:var(--hi)} .set .v{color:var(--dim);margin-top:2px;overflow-wrap:anywhere}
@@ -107,7 +107,7 @@
   .month{display:flex;align-items:center;gap:12px;margin-top:26px;padding-bottom:8px;border-bottom:1px solid var(--line);color:var(--accent);font-size:22px;font-weight:600;letter-spacing:.04em;text-transform:uppercase}
   .month:first-child{margin-top:0}
   .month svg{flex:none;width:20px;height:28px}
-  .gig .thumb{width:44px;height:44px;object-fit:cover;background:var(--panel);display:block}
+  .gig .thumb{width:44px;height:44px;object-fit:cover;background:var(--panel);display:block;align-self:start}
   .gig{display:grid;grid-template-columns:96px 44px 1fr 16px auto;gap:14px;padding:12px 0;border-bottom:1px solid var(--line);align-items:baseline;-webkit-user-select:none;user-select:none;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
   .gig .d{color:var(--hi);font-variant-numeric:tabular-nums}
   .gig .a{color:var(--hi)} .gig .v{color:var(--dim)}
@@ -456,7 +456,7 @@ function gigRow(g) {
   const where = [g.venue, g.city].filter(Boolean).join(' · ');
   const id = g.id ? String(g.id) : '', mk = markOf(id);
   const ra = g.url ? `<a class="ra" href="${esc(g.url)}" target="_blank" rel="noopener" aria-label="Open on Resident Advisor">RA ↗</a>` : '';
-  return `<div class="gig${mk !== 'none' ? ' m-' + mk : ''}"${id ? ` data-id="${esc(id)}" data-date="${esc(g.date)}" tabindex="0"` : ''}><div class="d">${fmt(g.date)}${ra}</div>${/^https:\/\//.test(g.pic || '') ? `<img class="thumb" src="${esc(g.pic)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : '<div></div>'}<div class="info"><div class="a">${esc(g.artist)}</div><div class="v">${esc(where)}${g.title ? ' — ' + esc(g.title) : ''}</div></div><div class="st${id && id === popId ? ' pop' : ''}" title="${LABELS[mk] || ''}">${ICONS[mk] || ''}</div><div class="f" title="${esc(g.country)}">${flag(g.cc) || '—'}</div></div>`;
+  return `<div class="gig${mk !== 'none' ? ' m-' + mk : ''}"${id ? ` data-id="${esc(id)}" data-date="${esc(g.date)}" tabindex="0"` : ''}><div class="d">${fmt(g.date)}${ra}</div>${/^https:\/\//.test(g.pic || '') ? `<img class="thumb" src="${esc(g.pic.replace('/w:200/', '/w:100/'))}" width="44" height="44" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">` : '<div></div>'}<div class="info"><div class="a">${esc(g.artist)}</div><div class="v">${esc(where)}${g.title ? ' — ' + esc(g.title) : ''}</div></div><div class="st${id && id === popId ? ' pop' : ''}" title="${LABELS[mk] || ''}">${ICONS[mk] || ''}</div><div class="f" title="${esc(g.country)}">${flag(g.cc) || '—'}</div></div>`;
 }
 const monthHead = (ym) => {
   const [y, m] = ym.split('-').map(Number);
