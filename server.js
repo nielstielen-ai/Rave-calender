@@ -178,7 +178,7 @@ async function fetchArtistSets(name) {
       if (len < MIN_SET_SECONDS || !c.key || !c.created_time) continue;
       const hay = norm([c.name, c.user && (c.user.name || c.user.username), ...(c.tags || []).map((t) => t.name)].join(' | '));
       if (!hay.includes(want)) continue;
-      out.set(c.key, { key: c.key, url: c.url, title: c.name, by: c.user ? c.user.name || c.user.username : '', date: String(c.created_time).slice(0, 10), len, plays: c.play_count || 0 });
+      out.set(c.key, { key: c.key, url: c.url, title: c.name, by: c.user ? c.user.name || c.user.username : '', date: String(c.created_time).slice(0, 10), len, plays: c.play_count || 0, pic: (c.pictures && (c.pictures.medium || c.pictures.small || c.pictures.thumbnail)) || '' });
     }
     url = (j.paging && j.paging.next) || '';
     await sleep(500);
@@ -253,7 +253,7 @@ function collectScTracks(list, want, out) {
     if (len < MIN_SET_SECONDS || !t.id || !t.created_at || !/^https:\/\/soundcloud\.com\//.test(t.permalink_url || '')) continue;
     const hay = norm([t.title, t.user && (t.user.username || t.user.full_name), t.tag_list].join(' | '));
     if (!hay.includes(want)) continue;
-    out.set('sc:' + t.id, { key: 'sc:' + t.id, src: 'sc', url: t.permalink_url, title: t.title, by: t.user ? t.user.username || '' : '', date: String(t.created_at).slice(0, 10).replace(/\//g, '-'), len, plays: t.playback_count || 0 });
+    out.set('sc:' + t.id, { key: 'sc:' + t.id, src: 'sc', url: t.permalink_url, title: t.title, by: t.user ? t.user.username || '' : '', date: String(t.created_at).slice(0, 10).replace(/\//g, '-'), len, plays: t.playback_count || 0, pic: String(t.artwork_url || (t.user && t.user.avatar_url) || '').replace('-large.', '-t200x200.') });
   }
 }
 
@@ -316,7 +316,7 @@ async function fetchArtistYtSets(name) {
     const len = isoSeconds(v.contentDetails && v.contentDetails.duration), sn = v.snippet || {};
     if (len < MIN_SET_SECONDS || !sn.publishedAt) continue;
     if (!norm([sn.title, sn.channelTitle, ...(sn.tags || [])].join(' | ')).includes(want)) continue;
-    out.push({ key: 'yt:' + v.id, src: 'yt', url: 'https://www.youtube.com/watch?v=' + v.id, title: sn.title, by: sn.channelTitle || '', date: String(sn.publishedAt).slice(0, 10), len, plays: 0 });
+    out.push({ key: 'yt:' + v.id, src: 'yt', url: 'https://www.youtube.com/watch?v=' + v.id, title: sn.title, by: sn.channelTitle || '', date: String(sn.publishedAt).slice(0, 10), len, plays: 0, pic: (sn.thumbnails && ((sn.thumbnails.medium || sn.thumbnails.default || {}).url)) || '' });
   }
   return out;
 }
@@ -329,7 +329,7 @@ async function fetchAllSets(name) {
   if (errs.length && !list.length) throw new Error(errs.join('; '));
   return list;
 }
-const setSources = () => ['mc', 'sc', ytOn() && 'yt'].filter(Boolean).join('+');
+const setSources = () => ['mc', 'sc', ytOn() && 'yt', 'pic'].filter(Boolean).join('+');
 let setsCache = null, setsRunning = false, setsQueued = null, setsLastRun = 0;
 async function getSets() {
   if (!setsCache) {

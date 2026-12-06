@@ -52,7 +52,8 @@
   #vlist:not(.on):hover,#vcal:not(.on):hover,#tabGigs:not(.on):hover,#tabSets:not(.on):hover,#dur30:not(.on):hover,#dur60:not(.on):hover,#dur90:not(.on):hover{color:var(--hi)}
   [hidden]{display:none!important}
   .tabs{display:flex;gap:8px;margin-top:-8px}
-  .set{display:grid;grid-template-columns:96px 1fr auto;gap:14px;padding:12px 0;border-bottom:1px solid var(--line);align-items:start}
+  .set .thumb{width:44px;height:44px;object-fit:cover;background:var(--panel);display:block}
+  .set{display:grid;grid-template-columns:96px 44px 1fr auto;gap:14px;padding:12px 0;border-bottom:1px solid var(--line);align-items:start}
   .set .d{color:var(--hi);font-variant-numeric:tabular-nums}
   .set .a{color:var(--hi)} .set .v{color:var(--dim);margin-top:2px;overflow-wrap:anywhere}
   .set .len{color:var(--dim);font-variant-numeric:tabular-nums;margin-top:2px}
@@ -134,7 +135,8 @@
   .err{color:var(--accent)}
   @media(max-width:560px){
     .gig{grid-template-columns:72px 1fr 16px auto;gap:10px}
-    .set{grid-template-columns:72px 1fr auto;gap:10px}
+    .set{grid-template-columns:72px 38px 1fr auto;gap:10px}
+    .set .thumb{width:38px;height:38px}
     .cell{min-height:56px}.ev{font-size:0;border-left-width:6px;height:6px;margin-top:3px;padding:0}
   }
 </style>
@@ -425,7 +427,7 @@ const SRC_NAME = { mc: 'Mixcloud', sc: 'SoundCloud', yt: 'YouTube' };
 function setRow(x) {
   const src = SRC_NAME[x.src] || 'Mixcloud', sk = SRC_NAME[x.src] ? x.src : 'mc';
   const link = /^https:\/\/(www\.mixcloud|soundcloud|www\.youtube)\.com\//.test(x.url || '') ? `<a class="ra" href="${esc(x.url)}" target="_blank" rel="noopener" aria-label="Open on ${src}">OPEN ↗</a>` : '';
-  return `<div class="set" data-key="${esc(x.key)}" data-src="${sk}" data-url="${esc(x.url || '')}" data-artist="${esc(x.names.join(', '))}" data-title="${esc(x.title || '')}" data-len="${Number(x.len) || 0}"><div class="d">${fmt(x.date)}${link}</div><div class="info"><div class="a">${esc(x.names.join(', '))}</div><div class="v">${esc(x.title)}</div><div class="len">${src} · ${esc(x.by ? x.by + ' · ' : '')}${fmtLen(x.len)}</div></div><button type="button" class="play fbtn" aria-label="Play preview" title="Play">▶</button></div>`;
+  return `<div class="set" data-key="${esc(x.key)}" data-src="${sk}" data-url="${esc(x.url || '')}" data-artist="${esc(x.names.join(', '))}" data-title="${esc(x.title || '')}" data-len="${Number(x.len) || 0}"><div class="d">${fmt(x.date)}${link}</div>${/^https:\/\//.test(x.pic || '') ? `<img class="thumb" src="${esc(x.pic)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : '<div></div>'}<div class="info"><div class="a">${esc(x.names.join(', '))}</div><div class="v">${esc(x.title)}</div><div class="len">${src} · ${esc(x.by ? x.by + ' · ' : '')}${fmtLen(x.len)}</div></div><button type="button" class="play fbtn" aria-label="Play preview" title="Play">▶</button></div>`;
 }
 function renderSets() {
   $('dur30').classList.toggle('on', state.setMin === 30); $('dur60').classList.toggle('on', state.setMin === 60); $('dur90').classList.toggle('on', state.setMin === 90);
