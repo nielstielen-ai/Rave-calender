@@ -67,10 +67,18 @@ async function raRetry(q, v) {
 
 const FIELDS = 'id title date startTime contentUrl venue{name area{name country{name urlCode}}}';
 // the flyer field is not guaranteed by RA's schema: try each option, then fall back to no image
-const FLYER_OPTS = [' flyerFront', ' images{filename}', ''];
+const FLYER_OPTS = [' flyerFront images{filename}', ' images{filename}', ' flyerFront', ''];
 let flyerIdx = 0, flyerNote = '';
 const evQuery = (t) => `query A($id:ID!){artist(id:$id){events(limit:50,type:${t}){${FIELDS}${FLYER_OPTS[flyerIdx]}}}}`;
 const cutoff = () => new Date(Date.now() - 864e5).toISOString().slice(0, 10);
+// RA serves flyers through imgproxy; ask for a small version so the phone does not download the 1400px original
+function flyerThumb(e) {
+  let u = e.flyerFront || (Array.isArray(e.images) && e.images[0] && e.images[0].filename) || '';
+  if (!u) return '';
+  if (!/^https?:\/\//.test(u)) u = 'https://images.ra.co/' + String(u).replace(/^\/+/, '');
+  if (/^https:\/\/images\.ra\.co\//.test(u)) return 'https://imgproxy.ra.co/_/quality:66/w:200/rt:fill/' + Buffer.from(u).toString('base64');
+  return /^https:\/\//.test(u) ? u : '';
+}
 function compact(e) {
   const area = e.venue && e.venue.area;
   const country = area && area.country;
@@ -83,7 +91,7 @@ function compact(e) {
     city: area ? area.name : '',
     country: country ? country.name : '',
     cc: country ? country.urlCode : '',
-    pic: (() => { const u = e.flyerFront || (Array.isArray(e.images) && e.images[0] && e.images[0].filename) || ''; return /^https:\/\//.test(u) ? u : ''; })(),
+    pic: flyerThumb(e),
   };
 }
 async function fetchArtistEvents(id) {
@@ -147,7 +155,7 @@ async function refresh(mode) {
       catch (e) { c.errors[id] = a.name + ': ' + e.message; }
       await sleep(600);
     }
-    if (mode === 'all' && okCount > 0) { c.updatedAt = Date.now(); c.v = 3; }
+    if (mode === 'all' && okCount > 0) { c.updatedAt = Date.now(); c.v = 4; }
     if (!c.updatedAt && okCount > 0) c.updatedAt = Date.now();
     await save('gigs', GIGS_FILE, JSON.stringify(c));
   } catch (e) {
@@ -443,7 +451,7 @@ const server = http.createServer(async (req, res) => {
   if (u.pathname === '/api/gigs' && req.method === 'GET') {
     try {
       const c = await getCache();
-      if (!running && (Date.now() - c.updatedAt > STALE_MS || c.v !== 3) && Date.now() - lastRun > 10 * 60 * 1000) refresh('all');
+      if (!running && (Date.now() - c.updatedAt > STALE_MS || c.v !== 4) && Date.now() - lastRun > 10 * 60 * 1000) refresh('all');
       json(res, 200, { updatedAt: c.updatedAt, gigs: c.gigs, errors: Object.values(c.errors), refreshing: running, flyer: FLYER_OPTS[flyerIdx].trim() || 'none', flyerNote });
     } catch (e) { json(res, 502, { error: e.message }); }
     return;
