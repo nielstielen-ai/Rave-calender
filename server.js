@@ -66,8 +66,10 @@ async function raRetry(q, v) {
 }
 
 const FIELDS = 'id title date startTime contentUrl venue{name area{name country{name urlCode}}}';
-let withFlyer = true; // flyerFront is not guaranteed by RA's schema, so fall back without it
-const evQuery = (t) => `query A($id:ID!){artist(id:$id){events(limit:50,type:${t}){${FIELDS}${withFlyer ? ' flyerFront' : ''}}}}`;
+// the flyer field is not guaranteed by RA's schema: try each option, then fall back to no image
+const FLYER_OPTS = [' flyerFront', ' images{filename}', ''];
+let flyerIdx = 0, flyerNote = '';
+const evQuery = (t) => `query A($id:ID!){artist(id:$id){events(limit:50,type:${t}){${FIELDS}${FLYER_OPTS[flyerIdx]}}}}`;
 const cutoff = () => new Date(Date.now() - 864e5).toISOString().slice(0, 10);
 function compact(e) {
   const area = e.venue && e.venue.area;
@@ -81,7 +83,7 @@ function compact(e) {
     city: area ? area.name : '',
     country: country ? country.name : '',
     cc: country ? country.urlCode : '',
-    pic: /^https:\/\//.test(e.flyerFront || '') ? e.flyerFront : '',
+    pic: (() => { const u = e.flyerFront || (Array.isArray(e.images) && e.images[0] && e.images[0].filename) || ''; return /^https:\/\//.test(u) ? u : ''; })(),
   };
 }
 async function fetchArtistEvents(id) {
@@ -90,8 +92,13 @@ async function fetchArtistEvents(id) {
   for (const t of ['FROMDATE', 'LATEST']) {
     try {
       let d;
-      try { d = await raRetry(evQuery(t), { id }); }
-      catch (err) { if (withFlyer && /flyerFront|Cannot query/i.test(err.message)) { withFlyer = false; d = await raRetry(evQuery(t), { id }); } else throw err; }
+      for (;;) {
+        try { d = await raRetry(evQuery(t), { id }); break; }
+        catch (err) {
+          if (flyerIdx < FLYER_OPTS.length - 1 && /Cannot query|field|flyer|images/i.test(err.message)) { flyerNote = (flyerNote ? flyerNote + ' | ' : '') + FLYER_OPTS[flyerIdx].trim() + ': ' + err.message; flyerIdx++; }
+          else throw err;
+        }
+      }
       if (!d.artist) throw new Error('artist ' + id + ' not found');
       ok = true;
       for (const e of d.artist.events || []) if (!seen.has(e.id)) seen.set(e.id, e);
@@ -437,7 +444,7 @@ const server = http.createServer(async (req, res) => {
     try {
       const c = await getCache();
       if (!running && (Date.now() - c.updatedAt > STALE_MS || c.v !== 2) && Date.now() - lastRun > 10 * 60 * 1000) refresh('all');
-      json(res, 200, { updatedAt: c.updatedAt, gigs: c.gigs, errors: Object.values(c.errors), refreshing: running });
+      json(res, 200, { updatedAt: c.updatedAt, gigs: c.gigs, errors: Object.values(c.errors), refreshing: running, flyer: FLYER_OPTS[flyerIdx].trim() || 'none', flyerNote });
     } catch (e) { json(res, 502, { error: e.message }); }
     return;
   }

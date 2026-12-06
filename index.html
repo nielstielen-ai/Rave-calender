@@ -360,7 +360,8 @@ async function loadGigs() {
   render();
   const when = d.updatedAt ? new Date(d.updatedAt).toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : '';
   statusHtml.gigs = esc(d.refreshing ? 'Updating from RA…' : when ? 'Updated ' + when : '') +
-    (d.errors && d.errors.length ? '<br><span class="err">' + esc(d.errors.join(' | ')) + '</span>' : '');
+    (d.errors && d.errors.length ? '<br><span class="err">' + esc(d.errors.join(' | ')) + '</span>' : '') +
+    (!d.refreshing && d.updatedAt && !allGigs().some((g) => g.pic) ? '<br>No flyers yet (field: ' + esc(d.flyer || '?') + (d.flyerNote ? ' · ' + d.flyerNote : '') + ')' : '');
   showStatus();
   if (d.refreshing && pollCount++ < 60) pollTimer = setTimeout(loadGigs, 3000);
 }
