@@ -69,6 +69,7 @@
   .dock-close:hover{color:var(--hi);border-color:var(--dim)}
   .dock iframe{display:block;width:100%;height:60px;border:0}
   .dock[data-src="yt"] iframe{height:auto;max-height:200px;aspect-ratio:16/9}
+  .dock[data-src="sc"] iframe{height:166px}
   body.has-dock{padding-bottom:112px}
   .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
   .results{border:1px solid var(--line);border-top:0}
@@ -573,7 +574,7 @@ $('view').addEventListener('click', (e) => {
   const kind = row.dataset.src, f = document.createElement('iframe');
   f.title = 'Set player'; f.allow = 'autoplay; encrypted-media';
   f.src = kind === 'sc'
-    ? 'https://w.soundcloud.com/player/?visual=false&auto_play=true&url=' + encodeURIComponent(row.dataset.url)
+    ? 'https://w.soundcloud.com/player/?visual=false&auto_play=true&hide_related=true&show_comments=false&show_reposts=false&show_teaser=false&color=%23ff3b2f&url=' + encodeURIComponent(row.dataset.url)
     : kind === 'yt'
       ? 'https://www.youtube.com/embed/' + encodeURIComponent(key.slice(3)) + '?autoplay=1&rel=0'
       : 'https://www.mixcloud.com/widget/iframe/?hide_cover=1&mini=1&light=0&autoplay=1&feed=' + encodeURIComponent(key);
