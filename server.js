@@ -388,7 +388,19 @@ async function refreshSets(mode) {
 }
 
 /* ---------- http ---------- */
-const json = (res, code, obj) => { res.writeHead(code, { 'Content-Type': 'application/json' }); res.end(typeof obj === 'string' ? obj : JSON.stringify(obj)); };
+const zlib = require('zlib');
+const wantsGzip = (res) => /\bgzip\b/.test((res.req && res.req.headers['accept-encoding']) || '');
+const json = (res, code, obj) => {
+  const body = Buffer.from(typeof obj === 'string' ? obj : JSON.stringify(obj));
+  if (body.length > 1024 && wantsGzip(res)) { res.writeHead(code, { 'Content-Type': 'application/json', 'Content-Encoding': 'gzip', Vary: 'Accept-Encoding', 'Cache-Control': 'no-store' }); res.end(zlib.gzipSync(body)); }
+  else { res.writeHead(code, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }); res.end(body); }
+};
+let pageCache = null; // the page, its gzip copy and an ETag, rebuilt only when index.html changes
+function pageFor() {
+  const f = path.join(__dirname, 'index.html'), m = fs.statSync(f).mtimeMs;
+  if (!pageCache || pageCache.m !== m) { const raw = fs.readFileSync(f); pageCache = { m, raw, gz: zlib.gzipSync(raw, { level: 9 }), etag: '"' + require('crypto').createHash('sha1').update(raw).digest('hex').slice(0, 16) + '"' }; }
+  return pageCache;
+}
 
 const server = http.createServer(async (req, res) => {
   const u = new URL(req.url, 'http://localhost');
@@ -491,8 +503,9 @@ const server = http.createServer(async (req, res) => {
     return;
   }
   if (req.method === 'GET' && (u.pathname === '/' || u.pathname === '/index.html')) {
-    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-    res.end(fs.readFileSync(path.join(__dirname, 'index.html')));
+    const p = pageFor(), head = { 'Content-Type': 'text/html; charset=utf-8', ETag: p.etag, 'Cache-Control': 'no-cache', Vary: 'Accept-Encoding' };
+    if (req.headers['if-none-match'] === p.etag) { res.writeHead(304, head); res.end(); return; }
+    if (wantsGzip(res)) { res.writeHead(200, Object.assign(head, { 'Content-Encoding': 'gzip' })); res.end(p.gz); } else { res.writeHead(200, head); res.end(p.raw); }
     return;
   }
   res.writeHead(404);

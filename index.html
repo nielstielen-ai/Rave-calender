@@ -112,6 +112,7 @@
   .gig .d{color:var(--hi);font-variant-numeric:tabular-nums}
   .gig .a{color:var(--hi)} .gig .v{color:var(--dim)}
   .gig .f{font-size:18px}
+  .more{padding:18px 0;text-align:center}
   .gig .st{align-self:start;margin-top:5px;width:16px;height:16px}
   .gig .st svg{display:block;width:16px;height:16px}
   .gig .st.pop svg{animation:pop .28s ease-out}
@@ -439,8 +440,9 @@ function renderSets() {
   const l = allSets();
   if (!l.length) { $('view').innerHTML = '<div class="muted">' + (setsLoading ? 'Looking for sets…' : 'No sets of ' + state.setMin + '+ minutes found.') + '</div>'; return; }
   let out = '', cur = '';
-  for (const x of l) { const ym = x.date.slice(0, 7); if (ym !== cur) { cur = ym; out += monthHead(ym); } out += setRow(x); }
-  $('view').innerHTML = out;
+  const total = l.length;
+  for (const x of l.slice(0, shown)) { const ym = x.date.slice(0, 7); if (ym !== cur) { cur = ym; out += monthHead(ym); } out += setRow(x); }
+  $('view').innerHTML = out + moreBtn(total);
 }
 
 /* ---------- render ---------- */
@@ -463,17 +465,22 @@ const monthHead = (ym) => {
   const label = new Date(y, m - 1, 1).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' });
   return `<div class="month"><svg viewBox="0 0 20 28" aria-hidden="true"><line x1="1" y1="27" x2="19" y2="1" stroke="currentColor" stroke-width="1.5"/></svg><span>${esc(label)}</span></div>`;
 };
+const PAGE = 40; let shown = PAGE, shownSig = '';
+const moreBtn = (total) => shown < total ? `<div class="more"><button type="button" class="fbtn" data-more="1">Show more · ${total - shown} left</button></div>` : '';
+function pageSig() { return [state.tab, state.view, state.setMin, state.setSort, state.sort, state.countries.join(), state.artistIds.join(), state.artists.length].join('|'); }
 function listHtml(g) {
   let out = '', cur = '';
+  const total = g.length; g = g.slice(0, shown);
   for (const x of g) {
     const ym = x.date.slice(0, 7);
     if (ym !== cur) { cur = ym; out += monthHead(ym); }
     out += gigRow(x);
   }
-  return out;
+  return out + moreBtn(total);
 }
 function render() {
   const sets = state.tab === 'sets';
+  const sig = pageSig(); if (sig !== shownSig) { shownSig = sig; shown = PAGE; }
   $('tabGigs').classList.toggle('on', !sets); $('tabSets').classList.toggle('on', sets);
   $('countryWrap').hidden = sets; $('viewRow').hidden = sets; $('setRow').hidden = !sets; $('hint').hidden = sets;
   showStatus();
@@ -539,6 +546,7 @@ async function loadMarks() {
 }
 const tap = { id: null, n: 0, prev: 'none', timer: 0 };
 $('view').addEventListener('click', (e) => {
+  if (e.target.closest('[data-more]')) { shown += PAGE; render(); return; }
   if (e.target.closest('a')) return;
   const row = e.target.closest('.gig[data-id]'); if (!row) return;
   const id = row.dataset.id, date = row.dataset.date;
