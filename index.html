@@ -640,14 +640,14 @@ function loadYT() {
 }
 async function makeYT(row) {
   await loadYT();
-  const holder = document.createElement('div'); $('dockVideo').innerHTML = ''; $('dockVideo').appendChild(holder); $('dockVideo').hidden = false; // YouTube asks for a visible player
+  const holder = document.createElement('div'); $('dockFrame').innerHTML = ''; $('dockFrame').appendChild(holder); // audio only: the player lives in the hidden frame, no video is shown
   const p = new YT.Player(holder, {
-    width: 112, height: 63, videoId: row.dataset.key.slice(3),
+    width: 200, height: 200, videoId: row.dataset.key.slice(3),
     playerVars: { autoplay: 1, playsinline: 1, rel: 0, modestbranding: 1, controls: 0, disablekb: 1 },
     events: { onReady: (e) => e.target.playVideo(), onStateChange: (e) => dockState(e.data === 1, e.data === 0) },
   });
   const tick = setInterval(() => { if (p.getCurrentTime) dockShowPos(p.getCurrentTime(), p.getDuration()); }, 500);
-  return { play: () => p.playVideo(), pause: () => p.pauseVideo(), seek: (t) => p.seekTo(t, true), destroy: () => { clearInterval(tick); try { p.destroy(); } catch {} $('dockVideo').hidden = true; $('dockVideo').innerHTML = ''; } };
+  return { play: () => p.playVideo(), pause: () => p.pauseVideo(), seek: (t) => p.seekTo(t, true), destroy: () => { clearInterval(tick); try { p.destroy(); } catch {} } };
 }
 function syncPlayButtons() {
   $('view').querySelectorAll('.set').forEach((row) => {
