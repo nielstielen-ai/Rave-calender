@@ -283,6 +283,7 @@ let timer, seq = 0;
 $('q').addEventListener('input', () => {
   clearTimeout(timer);
   const t = $('q').value.trim();
+  render();
   if (t.length < 2) { $('results').hidden = true; $('searchmsg').textContent = ''; return; }
   timer = setTimeout(() => doSearch(t), 300);
 });
@@ -383,8 +384,13 @@ function groupGigs(list) {
   }
   return [...m.values()].map((x) => Object.assign(x, { artist: x.names.join(', ') }));
 }
+// the Find artist box also filters the lists: only artists whose name contains the typed text
+const plain = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+const typed = () => plain($('q').value);
+const nameHit = (name, t) => !t || plain(name).includes(t);
 function filtered() {
   let g = allGigs();
+  const t = typed(); if (t) g = g.filter((x) => nameHit(x.artist, t));
   if (state.countries.length) g = g.filter((x) => state.countries.includes(x.country));
   if (state.artistIds.length) g = g.filter((x) => state.artistIds.includes(x.artistId));
   g = groupGigs(g);
@@ -416,6 +422,7 @@ function allSets() {
   const m = new Map();
   for (const a of state.artists) {
     if (state.artistIds.length && !state.artistIds.includes(a.id)) continue;
+    if (!nameHit(a.name, typed())) continue;
     for (const x of state.sets[a.id] || []) {
       if (x.len < state.setMin * 60) continue;
       const e = m.get(x.key);
@@ -467,7 +474,7 @@ const monthHead = (ym) => {
 };
 const PAGE = 40; let shown = PAGE, shownSig = '';
 const moreBtn = (total) => shown < total ? `<div class="more"><button type="button" class="fbtn" data-more="1">Show more · ${total - shown} left</button></div>` : '';
-function pageSig() { return [state.tab, state.view, state.setMin, state.setSort, state.sort, state.countries.join(), state.artistIds.join(), state.artists.length].join('|'); }
+function pageSig() { return [state.tab, state.view, state.setMin, state.setSort, state.sort, state.countries.join(), state.artistIds.join(), state.artists.length, typed()].join('|'); }
 function listHtml(g) {
   let out = '', cur = '';
   const total = g.length; g = g.slice(0, shown);
