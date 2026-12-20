@@ -113,6 +113,10 @@
   .gig .a{color:var(--hi)} .gig .v{color:var(--dim)}
   .gig .f{font-size:18px}
   .more{padding:18px 0;text-align:center}
+  .annv{position:fixed;inset:0;z-index:90;background:rgba(0,0,0,.78);display:flex;align-items:center;justify-content:center;padding:24px}
+  .annv-box{max-width:360px;width:100%;background:var(--panel);border:1px solid var(--accent);padding:28px 22px;text-align:center;box-shadow:0 0 40px rgba(255,59,31,.25)}
+  .annv-heart{color:var(--accent);font-size:34px;line-height:1;margin-bottom:14px}
+  .annv-text{color:var(--hi);font-size:16px;line-height:1.5;margin-bottom:22px}
   .gig .st{align-self:start;margin-top:5px;width:16px;height:16px}
   .gig .st svg{display:block;width:16px;height:16px}
   .gig .st.pop svg{animation:pop .28s ease-out}
@@ -189,6 +193,7 @@
   <div id="status" class="foot"></div>
 </div>
 
+<div id="annv" class="annv" hidden role="dialog" aria-modal="true" aria-labelledby="annvText"><div class="annv-box"><div class="annv-heart" aria-hidden="true">♥</div><div id="annvText" class="annv-text"></div><button id="annvClose" class="fbtn" type="button">Dankjewel ♥</button></div></div>
 <div id="dock" class="dock" hidden>
   <div class="dock-inner">
     <div class="dock-bar">
@@ -704,6 +709,25 @@ $('vlist').onclick = () => { state.view = 'list'; save(); render(); };
 $('vcal').onclick = () => { state.view = 'cal'; save(); render(); };
 
 renderChips(); render();
+
+/* ---------- monthly anniversary popup (every 1st of the month, counting from 1 Sep 2023) ---------- */
+(function () {
+  const START = { y: 2023, m: 9 }, KEY = 'raGigs.annv';
+  const forced = /^\d{4}-\d{2}-\d{2}$/.test(new URLSearchParams(location.search).get('anniversary') || '') ? new URLSearchParams(location.search).get('anniversary') : '';
+  const now = forced ? new Date(forced + 'T12:00:00') : new Date();
+  if (now.getDate() !== 1) return;
+  const months = (now.getFullYear() - START.y) * 12 + (now.getMonth() + 1 - START.m);
+  if (months < 1) return;
+  const ym = now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0');
+  try { if (!forced && localStorage.getItem(KEY) === ym) return; } catch {}
+  const y = Math.floor(months / 12), m = months % 12;
+  const parts = [];
+  if (y) parts.push(y + ' jaar');
+  if (m) parts.push(m + (m === 1 ? ' maand' : ' maanden'));
+  $('annvText').textContent = 'Proficiat schatteke! ' + parts.join(' en ') + ' samen raven!';
+  $('annv').hidden = false;
+  $('annvClose').onclick = () => { $('annv').hidden = true; try { if (!forced) localStorage.setItem(KEY, ym); } catch {} };
+})();
 (async () => { await pullArtists(); renderChips(); render(); loadGigs(); loadMarks(); loadSets(); })();
 /* ---------- "RAVEN IS LEVEN": letters are windows onto a light show ---------- */
 (function ravenLights() {
